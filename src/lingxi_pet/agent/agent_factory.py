@@ -115,6 +115,8 @@ class AgentFactory:
             )
 
         elif conversation_agent_choice == "letta_agent":
+            from .agents.letta_agent import LettaAgent
+
             settings = agent_settings.get("letta_agent", {})
             return LettaAgent(
                 live2d_model=live2d_model,

@@ -49,7 +49,6 @@ def create_batch_input(
         ]
         if images
         else None,
-        metadata=metadata,
     )
 
 

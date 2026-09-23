@@ -3,11 +3,11 @@ This class is responsible for handling asynchronous interaction with Claude API 
 for language generation.
 """
 
+import json
 from typing import Any, AsyncIterator, Dict, List
 
-from anthropic import AsyncAnthropic, AsyncStream
+from anthropic import AsyncAnthropic, AsyncStream, NOT_GIVEN
 from loguru import logger
-from anthropic import AsyncAnthropic, NOT_GIVEN
 
 from .stateless_llm_interface import StatelessLLMInterface
 

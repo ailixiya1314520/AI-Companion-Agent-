@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 
+from .utils.async_utils import fire_and_forget
+
 
 class PetMood(str, Enum):
     """宠物情绪枚举。"""
@@ -184,7 +186,9 @@ class PetMoodMachine:
             listeners = list(self._listeners)
         for fn in listeners:
             try:
-                fn(conf_uid, state)
+                # 监听器可能是 async 函数：交给 fire_and_forget 调度，
+                # 否则协程永远不会被 await，前端收不到情绪变化
+                fire_and_forget(fn(conf_uid, state))
             except Exception as exc:  # noqa: BLE001
                 # 监听器里抛错不能让机器坏掉
                 import logging

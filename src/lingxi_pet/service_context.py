@@ -69,9 +69,10 @@ class ServiceContext:
 
         self.mcp_server_registery: ServerRegistry | None = None
         self.tool_adapter: ToolAdapter | None = None
-        self.tool_manager: ToolManager | None = None
-        self.mcp_client: MCPClient | None = None
-        self.tool_executor: ToolExecutor | None = None
+        # 旧 MCP 管线的字段：保留以兼容外部引用，工具能力现由 Agent 的 ToolRegistry 提供
+        self.tool_manager = None
+        self.mcp_client = None
+        self.tool_executor = None
 
         # the system prompt is a combination of the persona prompt and live2d expression prompt
         self.system_prompt: str = None
@@ -103,101 +104,6 @@ class ServiceContext:
         )
 
     # ==== Initializers
-
-    async def _init_mcp_components(self, use_mcpp, enabled_servers):
-        """Initializes MCP components based on configuration, dynamically fetching tool info."""
-        logger.debug(
-            f"Initializing MCP components: use_mcpp={use_mcpp}, enabled_servers={enabled_servers}"
-        )
-
-        # Reset MCP components first
-        self.mcp_server_registery = None
-        self.tool_manager = None
-        self.mcp_client = None
-        self.tool_executor = None
-        self.json_detector = None
-        self.mcp_prompt = ""
-
-        if use_mcpp and enabled_servers:
-            # 1. Initialize ServerRegistry
-            self.mcp_server_registery = ServerRegistry()
-            logger.info("ServerRegistry initialized or referenced.")
-
-            # 2. Use ToolAdapter to get the MCP prompt and tools
-            if not self.tool_adapter:
-                logger.error(
-                    "ToolAdapter not initialized before calling _init_mcp_components."
-                )
-                self.mcp_prompt = "[Error: ToolAdapter not initialized]"
-                return  # Exit if ToolAdapter is mandatory and not initialized
-
-            try:
-                (
-                    mcp_prompt_string,
-                    openai_tools,
-                    claude_tools,
-                ) = await self.tool_adapter.get_tools(enabled_servers)
-                # Store the generated prompt string
-                self.mcp_prompt = mcp_prompt_string
-                logger.info(
-                    f"Dynamically generated MCP prompt string (length: {len(self.mcp_prompt)})."
-                )
-                logger.info(
-                    f"Dynamically formatted tools - OpenAI: {len(openai_tools)}, Claude: {len(claude_tools)}."
-                )
-
-                # 3. Initialize ToolManager with the fetched formatted tools
-
-                _, raw_tools_dict = await self.tool_adapter.get_server_and_tool_info(
-                    enabled_servers
-                )
-                self.tool_manager = ToolManager(
-                    formatted_tools_openai=openai_tools,
-                    formatted_tools_claude=claude_tools,
-                    initial_tools_dict=raw_tools_dict,
-                )
-                logger.info("ToolManager initialized with dynamically fetched tools.")
-
-            except Exception as e:
-                logger.error(
-                    f"Failed during dynamic MCP tool construction: {e}", exc_info=True
-                )
-                # Ensure dependent components are not created if construction fails
-                self.tool_manager = None
-                self.mcp_prompt = "[Error constructing MCP tools/prompt]"
-
-            # 4. Initialize MCPClient
-            if self.mcp_server_registery:
-                self.mcp_client = MCPClient(
-                    self.mcp_server_registery, self.send_text, self.client_uid
-                )
-                logger.info("MCPClient initialized for this session.")
-            else:
-                logger.error(
-                    "MCP enabled but ServerRegistry not available. MCPClient not created."
-                )
-                self.mcp_client = None  # Ensure it's None
-
-            # 5. Initialize ToolExecutor
-            if self.mcp_client and self.tool_manager:
-                self.tool_executor = ToolExecutor(self.mcp_client, self.tool_manager)
-                logger.info("ToolExecutor initialized for this session.")
-            else:
-                logger.warning(
-                    "MCPClient or ToolManager not available. ToolExecutor not created."
-                )
-                self.tool_executor = None  # Ensure it's None
-
-            logger.info("StreamJSONDetector initialized for this session.")
-
-        elif use_mcpp and not enabled_servers:
-            logger.warning(
-                "use_mcpp is True, but mcp_enabled_servers list is empty. MCP components not initialized."
-            )
-        else:
-            logger.debug(
-                "MCP components not initialized (use_mcpp is False or no enabled servers)."
-            )
 
     async def close(self):
         """Clean up resources, especially the MCPClient."""

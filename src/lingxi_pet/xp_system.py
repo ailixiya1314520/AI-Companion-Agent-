@@ -19,6 +19,8 @@ from dataclasses import asdict, dataclass, field
 from threading import Lock
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
+from .utils.async_utils import fire_and_forget
+
 
 # --------------------------------------------------------------------------- #
 # 状态数据
@@ -83,7 +85,9 @@ class XPSystem:
             listeners = list(self._listeners)
         for fn in listeners:
             try:
-                fn(conf_uid, payload)
+                # 监听器可能是 async 函数：交给 fire_and_forget 调度，
+                # 否则协程永远不会被 await，前端收不到 XP / 升级事件
+                fire_and_forget(fn(conf_uid, payload))
             except Exception as exc:  # noqa: BLE001
                 import logging
 

@@ -10,6 +10,29 @@ from funasr import AutoModel
 
 from .asr_interface import ASRInterface
 
+# Try to import modelscope for local cache detection
+try:
+    from modelscope.hub.snapshot_download import snapshot_download
+
+    MODEL_SCOPE_DOWNLOAD_AVAILABLE = True
+except ImportError:
+    print("Warning: Unable to import modelscope.hub.snapshot_download.")
+    MODEL_SCOPE_DOWNLOAD_AVAILABLE = False
+
+# Model alias to actual ModelScope ID mapping table
+MODEL_ALIAS_TO_FULL_ID_MAP = {
+    "paraformer-zh": "iic/speech_paraformer-large-vad-punc_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+    "paraformer-zh-spk": "iic/speech_paraformer-large-vad-punc-spk_asr_nat-zh-cn",
+    "paraformer-zh-online": "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-online",
+    "paraformer-en": "iic/speech_paraformer-large-vad-punc_asr_nat-en-16k-common-vocab10020",
+    "conformer-en": "iic/speech_conformer_asr-en-16k-vocab4199-pytorch",
+    "ct-punc": "iic/punc_ct-transformer_cn-en-common-vocab471067-large",
+    "fsmn-vad": "iic/speech_fsmn_vad_zh-cn-16k-common-pytorch",
+    "fa-zh": "iic/speech_timestamp_prediction-v1-16k-offline",
+    "SenseVoiceSmall": "iic/SenseVoiceSmall",
+    "iic/SenseVoiceSmall": "iic/SenseVoiceSmall",
+}
+
 # paraformer-zh is a multi-functional asr model
 # use vad, punc, spk or not as you need
 

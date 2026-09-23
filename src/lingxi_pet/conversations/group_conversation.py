@@ -6,6 +6,7 @@ import numpy as np
 from fastapi import WebSocket
 from loguru import logger
 
+from ..agent.output_types import AudioOutput, SentenceOutput
 from ..chat_history_manager import store_message
 from ..service_context import ServiceContext
 from .conversation_utils import (
@@ -35,6 +36,7 @@ async def process_group_conversation(
     images: Optional[List[Dict[str, Any]]] = None,
     session_emoji: Optional[str] = None,
     group_id: Optional[str] = None,
+    ephemeral: bool = False,
 ) -> None:
     """Process group conversation
 
@@ -96,7 +98,7 @@ async def process_group_conversation(
         )
 
         # Check if we should skip storing this input to history
-        skip_history = metadata and metadata.get("skip_history", False)
+        skip_history = ephemeral
 
         if not skip_history:
             for member_uid in group_members:
@@ -120,9 +122,9 @@ async def process_group_conversation(
                 current_member_uid = state.group_queue.pop(0)
 
                 # Only pass metadata to the first responder
-                current_metadata = None
+                current_ephemeral = False
                 if is_first_responder:
-                    current_metadata = metadata
+                    current_ephemeral = ephemeral
                     is_first_responder = False
 
                 await handle_group_member_turn(
@@ -134,7 +136,7 @@ async def process_group_conversation(
                     group_members=group_members,
                     images=images,
                     tts_manager=tts_managers[current_member_uid],
-                    metadata=current_metadata,
+                    ephemeral=current_ephemeral,
                 )
             except Exception as e:
                 logger.error(f"Error in group member turn: {e}")
@@ -241,7 +243,7 @@ async def handle_group_member_turn(
     group_members: List[str],
     images: Optional[List[Dict[str, Any]]],
     tts_manager: TTSTaskManager,
-    metadata: Optional[Dict[str, Any]] = None,
+    ephemeral: bool = False,
 ) -> None:
     """Handle a single group member's conversation turn"""
     # Update current speaker before processing
@@ -259,7 +261,7 @@ async def handle_group_member_turn(
         input_text=new_context,
         images=images,
         from_name="Human",
-        metadata=metadata,
+        ephemeral=ephemeral,
     )
 
     logger.info(
