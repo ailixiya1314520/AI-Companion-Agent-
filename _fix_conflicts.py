@@ -14,10 +14,10 @@ EXCLUDE_DIRS = {
 }
 EXTS = {".py", ".md", ".toml", ".yaml", ".yml", ".json", ".lock", ".txt"}
 
-re_start = re.compile(r"(?m)^<{7}(?P<label>[^\n]*)\n")
-re_divider = re.compile(r"(?m)^={7}\n")
-re_end = re.compile(r"(?m)^>{7}[^\n]*\n")
-re_base = re.compile(r"(?m)^\|{7}[^\n]*\n")
+re_start = re.compile(r"(?m)^<{7}(?P<label>[^\n]*)\r?\n")
+re_divider = re.compile(r"(?m)^={7}\r?\n")
+re_end = re.compile(r"(?m)^>{7}[^\n]*\r?\n")
+re_base = re.compile(r"(?m)^\|{7}[^\n]*\r?\n")
 
 
 def read_text(path: Path) -> str:
