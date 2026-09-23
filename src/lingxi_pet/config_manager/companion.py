@@ -13,7 +13,7 @@ Configuration models for the "companion" features:
   language.
 """
 
-from typing import ClassVar, Dict, List
+from typing import ClassVar, Dict, List, Literal
 
 from pydantic import BaseModel, Field
 
@@ -215,19 +215,38 @@ class AffinityConfig(I18nMixin, BaseModel):
 
 
 class LongTermMemoryConfig(I18nMixin, BaseModel):
-    """长期记忆：跨会话记录用户说过的事实 / 偏好 / 关系 / 待办，每轮自动召回注入提示。"""
+    """长期记忆：跨会话记录用户说过的事实 / 偏好 / 关系 / 待办，每轮自动召回注入提示。
+
+    支持三种 backend：
+    - ``keyword``：纯关键词 overlap（默认，零依赖，原始行为）
+    - ``fts5``   ：SQLite FTS5 + BM25（依然零额外依赖；需要 FTS5 编译进 sqlite）
+    - ``hybrid`` ：FTS5 + sentence-transformers + RRF 融合（需要 ``pip install sentence-transformers``）
+    """
 
     enabled: bool = Field(True, alias="enabled")
+    backend: Literal["keyword", "fts5", "hybrid"] = Field(
+        "keyword", alias="backend"
+    )
     max_facts: int = Field(200, alias="max_facts")
     recall_top_k: int = Field(8, alias="recall_top_k")
     auto_extract: bool = Field(True, alias="auto_extract")
     keep_recent_on_empty: bool = Field(True, alias="keep_recent_on_empty")
     prompt_max_chars: int = Field(1200, alias="prompt_max_chars")
+    # RRF 融合常数；越大越偏向多通道共识，Cormack 2009 论文使用 60
+    rrf_k0: int = Field(60, alias="rrf_k0")
+    # sentence-transformers 模型名；只对 backend=hybrid 生效
+    embedding_model: str = Field("all-MiniLM-L6-v2", alias="embedding_model")
+    # 向量检索时最多给多少条事实算 embedding（避免冷启动全表扫）
+    max_embed_facts: int = Field(500, alias="max_embed_facts")
 
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
         "enabled": Description(
             en="Enable the long-term memory system (default: True)",
             zh="是否启用长期记忆系统（默认：True）",
+        ),
+        "backend": Description(
+            en="Retrieval backend: 'keyword' (zero-dep), 'fts5' (SQLite FTS5), 'hybrid' (FTS5 + embeddings + RRF). Default: 'keyword'",
+            zh="检索后端：'keyword'（零依赖）/ 'fts5'（SQLite FTS5）/ 'hybrid'（FTS5 + 向量 + RRF 融合），默认 'keyword'",
         ),
         "max_facts": Description(
             en="Maximum number of facts stored per character (default: 200)",
@@ -248,6 +267,18 @@ class LongTermMemoryConfig(I18nMixin, BaseModel):
         "prompt_max_chars": Description(
             en="Max length of the long-term memory prompt fragment (default: 1200 chars)",
             zh="长期记忆提示词片段的最大字符数（默认：1200）",
+        ),
+        "rrf_k0": Description(
+            en="RRF (Reciprocal Rank Fusion) constant k0; larger means more weight on consensus across channels. Default: 60",
+            zh="RRF 融合常数 k0；越大越偏向多通道共识。默认 60（Cormack 2009）",
+        ),
+        "embedding_model": Description(
+            en="sentence-transformers model name (only for backend='hybrid'). Default: 'all-MiniLM-L6-v2'",
+            zh="sentence-transformers 模型名，仅对 backend='hybrid' 生效。默认 'all-MiniLM-L6-v2'",
+        ),
+        "max_embed_facts": Description(
+            en="Maximum number of facts to embed (avoid full-table scan on cold start). Default: 500",
+            zh="参与向量检索的事实数上限，避免对整个事实表全表算 embedding。默认 500",
         ),
     }
 
@@ -543,5 +574,52 @@ class ReminderConfig(I18nMixin, BaseModel):
         "allow_recurring": Description(
             en="Allow recurring (daily / weekly) reminders (default: True)",
             zh="是否支持周期性提醒（默认：True）",
+        ),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# 自进化人格闭环
+# --------------------------------------------------------------------------- #
+
+
+class PersonalityLoopConfig(I18nMixin, BaseModel):
+    """自进化人格闭环：把 XP ↔ 好感度 ↔ 情绪 ↔ 长期记忆 串成一个反馈环。"""
+
+    enabled: bool = Field(True, alias="enabled")
+    # 把升级 / 档位跃迁事件转成 mood nudge（EXCITED）
+    nudge_mood_on_level_up: bool = Field(True, alias="nudge_mood_on_level_up")
+    nudge_mood_on_affinity_tier: bool = Field(
+        True, alias="nudge_mood_on_affinity_tier"
+    )
+    # 主动搭话 prompt 评分开关：关了就退回随机选择
+    proactive_prompt_scoring: bool = Field(
+        True, alias="proactive_prompt_scoring"
+    )
+    # 升级后多久仍然偏爱「庆祝 / 激励」类 prompt（分钟）
+    prefer_excited_after_milestone_minutes: int = Field(
+        15, alias="prefer_excited_after_milestone_minutes"
+    )
+
+    DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
+        "enabled": Description(
+            en="Enable the self-evolving personality loop (default: True)",
+            zh="是否启用自进化人格闭环（默认：True）",
+        ),
+        "nudge_mood_on_level_up": Description(
+            en="On level-up / achievement unlock, nudge pet mood to EXCITED (default: True)",
+            zh="升级 / 解锁成就时把桌宠情绪推到 EXCITED（默认：True）",
+        ),
+        "nudge_mood_on_affinity_tier": Description(
+            en="On affinity tier upgrade, nudge pet mood to EXCITED (default: True)",
+            zh="好感度档位跃迁时把桌宠情绪推到 EXCITED（默认：True）",
+        ),
+        "proactive_prompt_scoring": Description(
+            en="Score proactive prompts against the personality snapshot (default: True). Disable to fall back to random.choice",
+            zh="用偏好快照给候选主动搭话 prompt 打分（默认：True）；关闭后回到随机选",
+        ),
+        "prefer_excited_after_milestone_minutes": Description(
+            en="For this many minutes after a level-up, prefer excited/candid prompts",
+            zh="升级后多少分钟内仍偏爱「庆祝 / 激励」类 prompt（默认：15 分钟）",
         ),
     }

@@ -99,7 +99,12 @@ class WebSocketHandler:
         self.received_data_buffers: Dict[str, np.ndarray] = {}
         self._message_handlers = self._init_message_handlers()
         # 空闲主动搭话
-        self.proactive = ProactiveCompanion(on_fire=self._on_proactive_fire)
+        # 自进化人格闭环：prompt 选优器（默认纯随机）—— 由 PersonalityLoop 提供
+        # 上下文相关的「挑出最适合当前人格的 prompt」能力
+        self.proactive = ProactiveCompanion(
+            on_fire=self._on_proactive_fire,
+            prompt_selector=self._select_proactive_prompt,
+        )
         self._last_proactive_touch: Dict[str, float] = {}
         # 点击模型时最近一次下发的动作组：连续两次不重复，手感更明显
         self._last_tap_motion: Dict[str, str] = {}
@@ -493,6 +498,27 @@ class WebSocketHandler:
         context = self.client_contexts.get(client_uid)
         if context is not None:
             self._schedule_proactive(client_uid, context)
+
+    def _select_proactive_prompt(
+        self, client_uid: str, candidates: List[str]
+    ) -> str:
+        """自进化人格闭环：用 :class:`PersonalityLoop` 上下文相关地挑 prompt。"""
+        if not candidates:
+            return ""
+        context = self.client_contexts.get(client_uid)
+        if context is None:
+            return random.choice(candidates)
+        try:
+            from .personality_loop import get_personality_loop
+
+            return get_personality_loop().select_proactive_prompt(
+                conf_uid=context.character_config.conf_uid,
+                character_config=context.character_config,
+                candidates=candidates,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"_select_proactive_prompt fallback to random: {exc}")
+            return random.choice(candidates)
 
     async def _on_proactive_fire(self, client_uid: str, prompt: str) -> bool:
         """计时器到点：真正发起一次主动搭话。"""

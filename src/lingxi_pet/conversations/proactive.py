@@ -8,17 +8,28 @@
 - 触发要同时满足：超过 idle_seconds 没说话、距离上次主动超过 min_interval_seconds、
   处在 active_hours 时段内、且当前没有正在进行的对话。
 - 触发用的「指令」不会写入聊天记忆，避免历史里出现莫名其妙的一句话。
+
+新增（自进化人格闭环）：可选注入 ``prompt_selector``，让
+:class:`PersonalityLoop` 基于快照挑 prompt 而非纯随机。
 """
 
 import asyncio
 import random
 from datetime import datetime
-from typing import Awaitable, Callable, Dict, Optional
+from typing import Awaitable, Callable, Dict, List, Optional
 
 from loguru import logger
 
 # on_fire(client_uid, instruction) -> 是否真的触发了对话
 FireCallback = Callable[[str, str], Awaitable[bool]]
+
+# prompt_selector(client_uid, candidates) -> chosen
+# 默认使用 random.choice，可由 :func:`PersonalityLoop.select_proactive_prompt` 替换
+PromptSelector = Callable[[str, List[str]], str]
+
+
+def _default_prompt_selector(client_uid: str, candidates: List[str]) -> str:
+    return random.choice(candidates) if candidates else ""
 
 
 def in_active_hours(spec: str) -> bool:
@@ -46,8 +57,13 @@ def in_active_hours(spec: str) -> bool:
 class ProactiveCompanion:
     """管理所有客户端的空闲计时器。"""
 
-    def __init__(self, on_fire: FireCallback):
+    def __init__(
+        self,
+        on_fire: FireCallback,
+        prompt_selector: Optional[PromptSelector] = None,
+    ):
         self._on_fire = on_fire
+        self._prompt_selector = prompt_selector or _default_prompt_selector
         self._tasks: Dict[str, asyncio.Task] = {}
         self._last_fired: Dict[str, float] = {}
 
@@ -88,6 +104,10 @@ class ProactiveCompanion:
         self.cancel(client_uid)
         self._last_fired.pop(client_uid, None)
 
+    def set_prompt_selector(self, selector: Optional[PromptSelector]) -> None:
+        """更换 prompt 选择器（自进化人格闭环会注入 ``PersonalityLoop``）。"""
+        self._prompt_selector = selector or _default_prompt_selector
+
     # ------------------------------------------------------------- 内部实现
     async def _loop(
         self,
@@ -118,7 +138,8 @@ class ProactiveCompanion:
                     prompt = pending_prompt
                     pending_prompt = None
                 elif prompts:
-                    prompt = random.choice(prompts)
+                    # 自进化人格闭环：通过注入的 selector 替换纯随机
+                    prompt = self._prompt_selector(client_uid, prompts)
                 else:
                     return
 

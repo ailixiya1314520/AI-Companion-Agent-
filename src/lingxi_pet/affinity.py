@@ -6,18 +6,28 @@
 - 好感度会被翻译成一段系统提示词，逐轮注入 Agent，从而影响角色的语气与亲密度。
 
 设计上刻意不依赖 LLM 判定，保证可复现、可测试、零额外 token 成本。
+
+监听器机制（自进化人格闭环需要）：
+- 其它模块通过 ``add_listener(fn)`` 订阅 ``tier_change`` / ``daily_decay`` 事件
+- ``fn(conf_uid, payload)`` 是同步签名（loop 内异常会被吞掉）
 """
 
 import json
 import os
 import re
+import threading
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from loguru import logger
 
 STATE_DIR = "affinity_state"
 HISTORY_LIMIT = 50
+
+# 监听器签名: (conf_uid: str, payload: Dict[str, Any]) -> None
+AffinityListener = Callable[[str, Dict[str, Any]], None]
+_LISTENERS_LOCK = threading.Lock()
+_LISTENERS: List[AffinityListener] = []
 
 # (下限分数, 等级名, 语气指引)
 LEVELS: List[Tuple[int, str, str]] = [
@@ -127,6 +137,9 @@ class AffinityManager:
         if not getattr(cfg, "enabled", True):
             return 0
 
+        # 记录结算前的 tier（用于事件判断）
+        tier_before = self._tier_index(self._score)
+
         delta = int(getattr(cfg, "base_delta", 1) or 0)
 
         threshold = int(getattr(cfg, "long_message_chars", 30) or 0)
@@ -149,6 +162,21 @@ class AffinityManager:
         self._updated_at = self._last_interaction
         self._record(delta, (text or "")[:30])
         self.save()
+
+        # 档位跃迁事件（自进化人格闭环）
+        tier_after = self._tier_index(self._score)
+        if tier_after != tier_before:
+            _fire_listeners(
+                self.conf_uid,
+                {
+                    "kind": "tier_change",
+                    "score": self._score,
+                    "level_name": self.level_name,
+                    "tier_index": tier_after,
+                    "previous_tier": tier_before,
+                    "delta": delta,
+                },
+            )
         return delta
 
     def _record(self, delta: int, reason: str) -> None:
@@ -156,6 +184,14 @@ class AffinityManager:
             return
         self._history.append({"t": _iso(_now()), "delta": int(delta), "reason": reason})
         self._history = self._history[-HISTORY_LIMIT:]
+
+    def _tier_index(self, score: int) -> int:
+        """返回当前分数对应的档位索引（0=陌生, 1=眼熟, ...）。"""
+        cur = 0
+        for i, entry in enumerate(LEVELS):
+            if score >= entry[0]:
+                cur = i
+        return cur
 
     # ------------------------------------------------------------ 状态读取
     @property
@@ -222,6 +258,35 @@ def get_affinity_manager(conf_uid: str, config: Any) -> AffinityManager:
         # 配置可能被热切换，刷新引用但不重置已加载的分数
         manager._config = config
     return manager
+
+
+# --------------------------------------------------------------- 监听器
+def add_listener(fn: AffinityListener) -> None:
+    """注册一个档位 / 衰减事件监听器。
+
+    主要供 :mod:`personality_loop` 使用：收到 ``tier_change`` 后能立即触发
+    mood nudge / prompt 重排，让「升级后角色更兴奋」这种联动真正发生。
+    """
+    with _LISTENERS_LOCK:
+        _LISTENERS.append(fn)
+
+
+def remove_listener(fn: AffinityListener) -> None:
+    with _LISTENERS_LOCK:
+        try:
+            _LISTENERS.remove(fn)
+        except ValueError:
+            pass
+
+
+def _fire_listeners(conf_uid: str, payload: Dict[str, Any]) -> None:
+    with _LISTENERS_LOCK:
+        listeners = list(_LISTENERS)
+    for fn in listeners:
+        try:
+            fn(conf_uid, payload)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"affinity listener raised: {exc}")
 
 
 def bind_affinity_to_context(

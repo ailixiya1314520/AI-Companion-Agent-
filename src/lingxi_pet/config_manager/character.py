@@ -9,6 +9,7 @@ from .companion import (
     AffinityConfig,
     DesktopAwarenessConfig,
     LongTermMemoryConfig,
+    PersonalityLoopConfig,
     PetMoodConfig,
     ProactiveConfig,
     ReminderConfig,
@@ -58,6 +59,10 @@ class CharacterConfig(I18nMixin):
     xp_config: XPSystemConfig = Field(default_factory=XPSystemConfig, alias="xp_config")
     reminder_config: ReminderConfig = Field(
         default_factory=ReminderConfig, alias="reminder_config"
+    )
+    # 自进化人格闭环（XP ↔ 好感度 ↔ 情绪 ↔ 长期记忆 联动）
+    personality_loop_config: PersonalityLoopConfig = Field(
+        default_factory=PersonalityLoopConfig, alias="personality_loop_config"
     )
 
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {

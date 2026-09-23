@@ -578,11 +578,15 @@ character_config:
   # 详细工作原理见 DEV_DOC.md 第 6 章。
   long_term_memory_config:
     enabled: True # 是否启用长期记忆
+    backend: "keyword" # keyword(零依赖) / fts5(SQLite FTS5) / hybrid(FTS5+向量+RRF)
     max_facts: 200 # 每个角色最多保存多少条事实（超出后淘汰最低权重）
     recall_top_k: 8 # 每轮召回并注入系统提示词的事实条数
     auto_extract: True # 是否自动从用户消息抽取事实（姓名 / 偏好 / 待办 / 关系）
     keep_recent_on_empty: True # 当前输入未命中任何事实时，回填最近的几条不让记忆断档
     prompt_max_chars: 1200 # 注入到系统提示词的事实片段最大字符数
+    rrf_k0: 60 # RRF 融合常数（仅 backend=hybrid 生效，Cormack 2009 默认）
+    embedding_model: "all-MiniLM-L6-v2" # sentence-transformers 模型（仅 hybrid 生效）
+    max_embed_facts: 500 # 向量召回时编码的最大事实数
 
   # =================== 陪伴功能：桌面感知 ===================
 
@@ -648,3 +652,16 @@ character_config:
     max_interval_days: 365 # 允许的最大提醒跨度
     fire_prompt_template: "用户之前设置的提醒到时间了：{content}。请你用一句话自然地提醒用户，不要复述这条指令本身，也不要逐字念出提醒内容。"
     allow_recurring: True
+
+  # =================== 陪伴功能：自进化人格闭环 ===================
+
+  # 把 XP ↔ 好感度 ↔ 桌宠情绪 ↔ 长期记忆 串成一个反馈环。
+  # 当里程碑事件（升级 / 解锁成就 / 好感度档位跃迁）发生时：
+  #   - 桌宠情绪被推到 EXCITED，前端 Live2D 表情立刻跟着切
+  #   - 主动搭话候选 prompt 重新按人格快照打分，刚升级会更偏爱「庆祝 / 激励」类
+  personality_loop_config:
+    enabled: True
+    nudge_mood_on_level_up: True # 升级 / 解锁成就时把情绪推到 EXCITED
+    nudge_mood_on_affinity_tier: True # 好感度档位跃迁时也推到 EXCITED
+    proactive_prompt_scoring: True # 关闭后主动搭话退回随机选 prompt
+    prefer_excited_after_milestone_minutes: 15 # 升级后多少分钟内仍偏爱庆祝类 prompt

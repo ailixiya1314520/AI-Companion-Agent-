@@ -125,6 +125,47 @@ def run(console_log_level: str):
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Failed to start desktop awareness: {e}")
 
+    # 启动自进化人格闭环：把 XP / 好感度 / 桌宠情绪 / 长期记忆 串成一个反馈环
+    try:
+        from src.lingxi_pet.affinity import add_listener as add_affinity_listener
+        from src.lingxi_pet.personality_loop import (
+            get_personality_loop,
+        )
+
+        loop = get_personality_loop()
+        personality_cfg = getattr(
+            config.character_config, "personality_loop_config", None
+        )
+        if personality_cfg is None or getattr(personality_cfg, "enabled", True):
+            # 监听 XP 事件（升级 / 解锁成就）
+            loop.install_into_xp_system()
+            # 监听好感度档位跃迁
+            add_affinity_listener(
+                lambda conf_uid, payload: loop.on_affinity_change(
+                    conf_uid,
+                    int(payload.get("score", 0) or 0),
+                    str(payload.get("level_name", "")),
+                    int(payload.get("tier_index", 0) or 0),
+                )
+            )
+            # 升级 / 跃迁时把情绪推到 EXCITED（Live2D 表情会跟着切）
+            if personality_cfg is None or getattr(
+                personality_cfg, "nudge_mood_on_level_up", True
+            ) or getattr(personality_cfg, "nudge_mood_on_affinity_tier", True):
+                loop.install_mood_nudge_listener(
+                    on_level_up=getattr(
+                        personality_cfg, "nudge_mood_on_level_up", True
+                    ),
+                    on_tier_up=getattr(
+                        personality_cfg, "nudge_mood_on_affinity_tier", True
+                    ),
+                )
+            logger.info("🌀 Personality loop started (XP ↔ affinity ↔ mood ↔ memory)")
+        else:
+            logger.info("🌀 Personality loop disabled by config")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Failed to start personality loop: {e}")
+
     def _shutdown_background_services() -> None:  # noqa: D401
         try:
             get_reminder_scheduler().stop()

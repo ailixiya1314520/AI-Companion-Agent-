@@ -1011,6 +1011,82 @@ uv run run_server.py
 
 ---
 
+### 4.5 本轮已落地的未来方向（2026-09-23）
+
+`§4.4` 列了 6 个联网调研方向，本轮已经实现其中 **第 2 项**（长期记忆混合检索）和 **第 6 项**（自进化人格闭环）。
+
+#### 🧠 长期记忆混合检索 — `src/lingxi_pet/long_term_memory_hybrid.py`
+
+零依赖 / 可选依赖两档后端，通过 ``long_term_memory_config.backend`` 选择：
+
+| backend | 关键词通道 | 向量通道 | 融合 | 依赖 |
+|---|---|---|---|---|
+| `keyword`（默认，原版） | 字符 / 2-gram overlap | — | — | 零 |
+| `fts5` | SQLite FTS5 + BM25 | — | — | 零（Python 自带 sqlite3） |
+| `hybrid` | SQLite FTS5 + BM25 | sentence-transformers 余弦 | RRF（k0 默认 60） | sentence-transformers（可选） |
+
+**关键设计**：
+
+- **CJK 分词兼容**：Python 自带 SQLite 不带 trigram / ICU 分词器；
+  FTS5 默认按空格切，所以中文需要 **字符级归一化** —— ``_normalize_for_fts``
+  把每个汉字当独立 token，``_sanitize_fts_query`` 在查询端做相同处理。
+  实测：搜「草莓」能命中「用户喜欢草莓口味」。
+- **老版本迁移**：首次启动时若只有 ``long_term_memory/<uid>.json``
+  会被 ``migrate_json_to_sqlite`` 一次性导入到 SQLite，``json`` 文件保留做备份。
+- **API 兼容**：``HybridMemoryManager`` 与 ``LongTermMemoryManager`` 接口完全对齐
+  （``add_fact / remove_fact / search / snapshot``），``long_term_memory.py``
+  的 ``get_long_term_manager`` 按配置派发，上层（``bind_long_term_to_context`` /
+  ``remember_from_message``）零感知。
+
+#### 🌀 自进化人格闭环 — `src/lingxi_pet/personality_loop.py`
+
+把现有四套子系统串成一个反馈环：
+
+```
+  XP 升级 ──► 偏好快照 ──► 主动搭话 prompt 排序
+              ▲   │
+  好感度档位 ──┘   └──► mood nudge
+              ▲
+  桌宠情绪 ────┘
+              ▲
+  长期记忆 ────┘
+```
+
+**关键设计**：
+
+- ``PersonalitySnapshot`` —— 聚合 mood / 好感度档位 / XP / 最近 3 条记忆的不可变视图
+- ``rank_prompts(snapshot, candidates)`` —— 按 mood 对齐、affinity tier 对齐、
+  XP milestone（升级后 15 分钟内偏爱「庆祝 / 激励」类）、长期记忆关键词 overlap 评分
+- **事件接入**：
+  - ``xp_system.add_listener`` → ``personality_loop.on_xp_event``（升级 / 解锁成就）
+  - ``affinity.py`` 新增 ``add_listener`` → ``personality_loop.on_affinity_change``（档位跃迁）
+- **情绪联动**：升级或档位跃迁时调 ``pet_mood.set_mood(EXCITED)``，前端 Live2D 表情自动切换
+- **配置控制**：`personality_loop_config` 控制每条联动是否启用；关掉
+  ``proactive_prompt_scoring`` 时退回随机选择 prompt
+
+**接线入口**：`run_server.py` 在启动桌面感知之后调用：
+
+```python
+loop.install_into_xp_system()              # XP → 内存活跃
+add_affinity_listener(loop.on_affinity_change)  # 好感度 → 内存活跃
+loop.install_mood_nudge_listener(...)      # 内存活跃 → pet_mood nudge
+```
+
+`WebSocketServer.__init__` 把 ``PersonalityLoop.select_proactive_prompt``
+注入到 ``ProactiveCompanion`` 的 ``prompt_selector`` 回调，替换原本的纯 ``random.choice``。
+
+#### 测试
+
+`tests/smoke_hybrid_memory.py` 与 `tests/smoke_integration.py` 覆盖：
+
+- FTS5 中文召回 / RRF 融合 / JSON → SQLite 迁移
+- `_resolve_backend` 分派（keyword / fts5 / hybrid / 异常值降级）
+- `rank_prompts` 在 happy mood 下偏好「开心」类 prompt
+- XP level-up 触发 listener / 好感度档位跃迁触发 listener
+- `PersonalityLoop.build_snapshot` 在 conf_uid 上成功组装四套子系统
+
+---
+
 ### 4.4 后续可拓展方向（联网调研 2026）
 
 下面 6 个方向按 2026 年 AI Agent 生态的主流趋势筛选，**每个都标了涉及到的模块**，方便后续直接派单。

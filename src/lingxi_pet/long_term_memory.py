@@ -352,19 +352,82 @@ class LongTermMemoryManager:
 
 
 # --------------------------------------------------------------- 全局缓存
-_MANAGERS: Dict[str, LongTermMemoryManager] = {}
+_MANAGERS: Dict[str, Any] = {}
 
 
-def get_long_term_manager(conf_uid: str, config: Any) -> LongTermMemoryManager:
-    """取得（并缓存）某个角色的长期记忆管理器。"""
+def _resolve_backend(config: Any) -> str:
+    """从 config 读 ``backend`` 字段，缺省 ``keyword``（原行为）。
+
+    ``backend`` 支持：
+    - ``keyword``：纯关键词 overlap（默认，零依赖，最初版）
+    - ``fts5``：SQLite FTS5 关键词检索（始终可用；需要 FTS5 编译进 sqlite）
+    - ``hybrid``：FTS5 + 可选 sentence-transformers + RRF 融合
+    """
+    name = str(getattr(config, "backend", "keyword") or "keyword").lower().strip()
+    return name if name in {"keyword", "fts5", "hybrid"} else "keyword"
+
+
+def get_long_term_manager(conf_uid: str, config: Any) -> Any:
+    """取得（并缓存）某个角色的长期记忆管理器。
+
+    根据 ``config.backend`` 派发：
+    - ``keyword`` → 原版 :class:`LongTermMemoryManager`（零依赖）
+    - ``fts5``    → :class:`HybridMemoryManager`（FTS5 only）
+    - ``hybrid``  → :class:`HybridMemoryManager`（FTS5 + sentence-transformers + RRF）
+
+    任何 backend 都共享相同的 ``add_fact / remove_fact / search / snapshot`` API，
+    上层业务（``bind_long_term_to_context`` / ``remember_from_message``）无感知。
+    """
     key = _safe_conf_uid(conf_uid)
+    backend = _resolve_backend(config)
     manager = _MANAGERS.get(key)
+
     if manager is None:
-        manager = LongTermMemoryManager(conf_uid, config)
+        if backend in {"fts5", "hybrid"}:
+            try:
+                # 懒导入避免 fts5 不可用时让整个模块加载失败
+                from .long_term_memory_hybrid import (
+                    HybridMemoryManager,
+                    migrate_json_to_sqlite,
+                )
+
+                manager = HybridMemoryManager(
+                    conf_uid=conf_uid,
+                    config=config,
+                    mode="hybrid" if backend == "hybrid" else "fts5",
+                )
+                # 一次性把旧 JSON 迁过来
+                migrate_json_to_sqlite(conf_uid)
+            except Exception as e:  # noqa: BLE001
+                logger.warning(
+                    f"Falling back to keyword backend for {conf_uid}: hybrid init failed: {e}"
+                )
+                manager = LongTermMemoryManager(conf_uid, config)
+        else:
+            manager = LongTermMemoryManager(conf_uid, config)
         _MANAGERS[key] = manager
     else:
         # 配置可能被热切换，刷新引用但不丢已加载事实
         manager._config = config
+        # 如果旧 manager 是 keyword 而新配置要求 hybrid，切换
+        if backend in {"fts5", "hybrid"} and isinstance(
+            manager, LongTermMemoryManager
+        ):
+            try:
+                from .long_term_memory_hybrid import (
+                    HybridMemoryManager,
+                    migrate_json_to_sqlite,
+                )
+
+                migrate_json_to_sqlite(conf_uid)
+                manager = HybridMemoryManager(
+                    conf_uid=conf_uid,
+                    config=config,
+                    mode="hybrid" if backend == "hybrid" else "fts5",
+                )
+                _MANAGERS[key] = manager
+            except Exception:  # noqa: BLE001
+                pass
     return manager
 
 

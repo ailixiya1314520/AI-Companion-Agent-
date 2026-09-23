@@ -569,11 +569,15 @@ character_config:
 
   long_term_memory_config:
     enabled: True # Enable the cross-session long-term memory
+    backend: "keyword" # "keyword" (zero-dep) | "fts5" (SQLite FTS5) | "hybrid" (FTS5 + sentence-transformers + RRF)
     max_facts: 200 # Max facts kept per character (lowest weight dropped first)
     recall_top_k: 8 # How many relevant facts to inject into the system prompt per turn
     auto_extract: True # Auto-extract facts (name/preferences/todos/relationships) from user messages
     keep_recent_on_empty: True # When no fact matches, still include the most recent ones
     prompt_max_chars: 1200 # Max length of the long-term memory prompt fragment
+    rrf_k0: 60 # RRF constant for hybrid backend (Cormack 2009 default)
+    embedding_model: "all-MiniLM-L6-v2" # sentence-transformers model for backend=hybrid
+    max_embed_facts: 500 # Cap facts encoded into embeddings per query
 
   # ============ Companion: desktop awareness (foreground app + cursor) ============
 
@@ -637,3 +641,17 @@ character_config:
     max_interval_days: 365
     fire_prompt_template: "用户之前设置的提醒到时间了：{content}。请你用一句话自然地提醒用户，不要复述这条指令本身，也不要逐字念出提醒内容。"
     allow_recurring: True
+
+  # ============ Companion: self-evolving personality loop ============
+
+  # Closes the loop between XP ↔ affinity ↔ pet_mood ↔ long-term memory ↔
+  # proactive prompt selection. When a milestone (level-up / achievement /
+  # affinity tier upgrade) is detected, pet mood is nudged to EXCITED and the
+  # proactive prompt pool is rescored so the character actually behaves
+  # consistently with the recent change.
+  personality_loop_config:
+    enabled: True
+    nudge_mood_on_level_up: True
+    nudge_mood_on_affinity_tier: True
+    proactive_prompt_scoring: True # Set to False to fall back to random.choice
+    prefer_excited_after_milestone_minutes: 15
