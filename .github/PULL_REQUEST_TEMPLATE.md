@@ -29,7 +29,6 @@ Thanks for the pull request! Please fill in the sections below.
 - [ ] `uv run ruff check .` passes
 - [ ] `uv run ruff format --check .` passes
 - [ ] New config options are documented in README / DEV_DOC
-- [ ] `CHANGELOG.md` updated (for user-facing changes)
 - [ ] No secrets, personal data or large binaries are included
 
 ## Screenshots / logs (optional)
