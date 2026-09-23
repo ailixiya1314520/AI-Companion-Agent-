@@ -1,0 +1,50 @@
+# =============================================================================
+# 统一换行符策略
+# =============================================================================
+* text=auto eol=lf
+
+# Windows 专有脚本保持 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制文件不参与 diff / 换行转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.mp3 binary
+*.wav binary
+*.mp4 binary
+*.moc3 binary
+*.motion3.json text
+*.onnx binary
+*.pb binary
+*.pth binary
+*.ckpt binary
+*.safetensors binary
+
+# 锁文件统一 LF，且不折叠
+*.lock text eol=lf
+uv.lock text eol=lf
+pixi.lock text eol=lf
+
+# =============================================================================
+# GitHub Linguist：语言统计与 diff 展示优化
+# =============================================================================
+# 前端产物（独立 submodule / 构建输出）不计入本仓库语言统计
+static/libs/* linguist-vendored
+frontend/** linguist-vendored
+web_tool/libs/** linguist-vendored
+
+# 文档归类
+*.md text
+docs/** linguist-documentation
+DEV_DOC.md linguist-documentation
+CHANGELOG.md linguist-documentation
+CONTRIBUTING.md linguist-documentation
+
+# 配置模板按 YAML/JSON 展示
+config_templates/*.yaml linguist-language=YAML

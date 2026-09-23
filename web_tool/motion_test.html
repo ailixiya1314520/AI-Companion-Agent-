@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>Live2D 动作加载测试</title>
+<!-- Cubism 核心用本地文件；pixi 与 pixi-live2d-display 走 CDN（需要联网） -->
+<script src="/libs/live2dcubismcore.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js"></script>
+<style>
+  body { font-family: system-ui, "Microsoft YaHei", sans-serif; background: #1b1b22; color: #ddd; margin: 0; display: flex; }
+  #stage { flex: 1; min-height: 100vh; }
+  #panel { width: 380px; padding: 16px; box-sizing: border-box; background: #23232c; overflow-y: auto; height: 100vh; }
+  h1 { font-size: 18px; } h2 { font-size: 14px; margin: 14px 0 6px; color: #8ab4ff; }
+  button { margin: 3px; padding: 6px 12px; border: 1px solid #4a4a5a; border-radius: 6px; background: #2e2e3d; color: #ddd; cursor: pointer; }
+  button:hover { background: #3d3d52; }
+  #log { font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap; background: #15151b; border-radius: 6px; padding: 10px; min-height: 200px; }
+  .ok { color: #7dd87d; } .err { color: #ff7b7b; } .info { color: #9aa; }
+  #status { margin: 8px 0; font-weight: bold; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="panel">
+  <h1>Live2D 动作加载测试</h1>
+  <div id="status">正在加载模型…</div>
+  <h2>HTTP 预检（motion 文件可达性）</h2>
+  <div id="prefetch"></div>
+  <h2>动作组（点击播放）</h2>
+  <div id="motions">模型加载成功后显示</div>
+  <h2>日志</h2>
+  <div id="log"></div>
+  <p class="info">加载成功后可在控制台用 window.model 手动测试：<br>
+  model.motion("Greeting", 0, 3)</p>
+</div>
+<script>
+const MODEL_URL = "/live2d-models/阿米娅/阿米娅(1).model3.json";
+const logEl = document.getElementById("log");
+const statusEl = document.getElementById("status");
+
+function log(msg, cls = "info") {
+  const line = document.createElement("div");
+  line.className = cls;
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+// 捕获 pixi-live2d-display 内部的 MotionManager 报错（它走 console.warn/error）
+const origWarn = console.warn.bind(console);
+console.warn = (...a) => { log("WARN: " + a.join(" "), "err"); origWarn(...a); };
+const origErr = console.error.bind(console);
+console.error = (...a) => { log("ERROR: " + a.join(" "), "err"); origErr(...a); };
+
+// 1) HTTP 预检：逐个 fetch model3.json 里注册的动作文件
+async function prefetchCheck(motions) {
+  const box = document.getElementById("prefetch");
+  for (const [group, entries] of Object.entries(motions)) {
+    for (const entry of entries) {
+      const url = new URL(entry.File, MODEL_URL).href;
+      try {
+        const r = await fetch(url);
+        const div = document.createElement("div");
+        div.className = r.ok ? "ok" : "err";
+        div.textContent = `${r.ok ? "✅" : "❌"} ${group}: ${entry.File} → HTTP ${r.status}`;
+        box.appendChild(div);
+      } catch (e) {
+        const div = document.createElement("div");
+        div.className = "err";
+        div.textContent = `❌ ${group}: ${entry.File} → ${e.message}`;
+        box.appendChild(div);
+      }
+    }
+  }
+}
+
+async function main() {
+  try {
+    // 先拉一份 model3.json 做预检
+    const res = await fetch(MODEL_URL);
+    const settings = await res.json();
+    log(`model3.json HTTP ${res.status}，注册动作组: ${Object.keys(settings.FileReferences?.Motions ?? {}).join(", ")}`);
+    await prefetchCheck(settings.FileReferences?.Motions ?? {});
+
+    // 加载模型
+    const model = await PIXI.live2d.Live2DModel.from(MODEL_URL, {
+      autoUpdate: true,
+      motionPreload: "IDLE",
+      idleMotionGroup: "Idle",
+    });
+    window.model = model; // 控制台可直接操作
+    const app = new PIXI.Application({ backgroundAlpha: 0, resizeTo: document.getElementById("stage") });
+    document.getElementById("stage").appendChild(app.view);
+    app.stage.addChild(model);
+
+    // 自适应缩放居中
+    const fit = () => {
+      const st = document.getElementById("stage");
+      const s = Math.min(st.clientWidth / model.internalModel.originalWidth,
+                         st.clientHeight / model.internalModel.originalHeight) * 0.9;
+      model.scale.set(s);
+      model.x = (st.clientWidth - model.internalModel.originalWidth * s) / 2;
+      model.y = (st.clientHeight - model.internalModel.originalHeight * s) / 2;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+
+    statusEl.textContent = "✅ 模型加载成功";
+    statusEl.className = "ok";
+    log("模型加载成功，idle 动作应已自动开始播放（Idle 组）");
+
+    // 2) 列出运行时真正注册进 MotionManager 的动作组
+    const defs = model.internalModel.motionManager.definitions ?? {};
+    const groups = Object.keys(defs);
+    log(`MotionManager 实际注册动作组: ${groups.join(", ") || "（无！）"}`);
+
+    const box = document.getElementById("motions");
+    for (const g of groups) {
+      const count = (defs[g] ?? []).length;
+      const btn = document.createElement("button");
+      btn.textContent = `${g} (${count})`;
+      btn.onclick = async () => {
+        log(`▶ 尝试播放 ${g} …`);
+        try {
+          const ok = await model.motion(g, 0, 3); // 3 = FORCE 优先级
+          log(ok ? `✅ ${g} 播放成功` : `❌ ${g} 播放返回 false`, ok ? "ok" : "err");
+        } catch (e) {
+          log(`❌ ${g} 播放异常: ${e.message}`, "err");
+        }
+      };
+      box.appendChild(btn);
+    }
+    if (!groups.length) {
+      document.getElementById("motions").textContent = "❌ MotionManager 里没有任何动作组 —— model3.json 的 Motions 没有被读到";
+    }
+  } catch (e) {
+    statusEl.textContent = "❌ 模型加载失败: " + e.message;
+    statusEl.className = "err";
+    log("模型加载失败: " + e.message, "err");
+  }
+}
+main();
+</script>
+</body>
+</html>

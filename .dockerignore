@@ -1,0 +1,130 @@
+<<<<<<< HEAD
+# Docker 构建上下文排除项
+.git
+.github
+.venv
+.conda
+.pixi
+__pycache__
+*.pyc
+*.pyo
+
+# 用户数据 / 运行时状态
+conf.yaml
+conf.*.yaml
+!config_templates/conf.*.yaml
+logs/
+cache/
+xp_state/
+reminders/
+affinity_state/
+long_term_memory/
+chat_history/
+knowledge_base/
+
+# 模型与第三方运行时（体积巨大，运行时再下载）
+models/
+GPT-SoVITS-v2-240821/
+GPT-SoVITS*/
+live2d-models/
+MeloTTS/
+
+# 个人素材
+玲纱想让你开心*
+*.mp4
+*.mov
+
+# 打包产物
+build_pet/
+dist_pet/
+*.exe
+
+# 文档
+DEV_DOC.md
+docs/
+
+# IDE
+.vscode
+.idea
+.codebuddy
+=======
+# User config & backup
+/conf.yaml
+# Avatars
+# avatars/*
+# Backgrounds
+# backgrounds/*
+
+/conf.yaml.backup
+
+# Default templates retained
+!/config_templates/**
+
+# Live2D models - ignore non-defaults
+live2d-models/*
+!live2d-models/mao_pro/**
+!live2d-models/shizuku/**
+
+# Characters
+characters/*
+# All default characters tracked via git
+
+
+
+# System files
+.DS_Store
+
+# Python cache
+__pycache__/
+*.pyc
+
+# IDE & local files
+/.idea/
+lab.py
+
+# Virtual envs
+.venv/
+.conda/
+conda/
+
+# API keys, secrets
+.env
+api_keys.py
+src/open_llm_vtuber/llm/user_credentials.json
+
+# Database
+memory.db*
+mem.json
+
+# Logs
+server.log
+logs/*
+
+# Cache & models
+cache/*
+asset/
+models/*
+!models/piper_voice/**
+src/open_llm_vtuber/tts/asset/
+src/open_llm_vtuber/tts/config/
+src/open_llm_vtuber/asr/models/*
+!src/open_llm_vtuber/asr/models/silero_vad.onnx
+
+# Misc
+tmp/
+private/
+legacy/
+chat_history/
+knowledge_base/
+submodules/MeloTTS
+openapi_*.json
+
+# Windows builds
+*.exe
+
+# Packaging artifacts
+*.egg-info/
+build/
+dist/
+.cache/
+>>>>>>> 992309c0aa19845960228f880013d4685fde93b5

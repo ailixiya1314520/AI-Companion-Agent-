@@ -1,0 +1,13 @@
+# 赞助 / Funding 配置
+# 如需启用赞助按钮，取消对应字段注释并填入你的账号即可。
+# 文档：https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository
+
+github: # 例如：[your-github-username]
+patreon: # 例如：your-patreon-username
+open_collective: # 例如：your-open-collective-name
+ko_fi: # 例如：your-kofi-username
+liberapay: # 例如：your-liberapay-username
+issuehunt: # 例如：your-issuehunt-username
+polar: # 例如：your-polar-username
+buy_me_a_coffee: # 例如：your-bmc-username
+custom: # 例如：["https://your-donation-link.com"]

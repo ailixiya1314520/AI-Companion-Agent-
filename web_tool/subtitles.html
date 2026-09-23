@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>实时字幕</title>
+    <style>
+        body {
+            background-color: rgba(0, 0, 0, 0);
+            margin: 0;
+            padding: 20px;
+            font-family: 'Microsoft YaHei', 'SimHei', sans-serif;
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+            overflow: hidden;
+        }
+        .subtitle-container {
+            position: fixed;
+            bottom: 50px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 80%;
+            text-align: center;
+        }
+        .subtitle {
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-size: 28px;
+            line-height: 1.5;
+            margin-bottom: 10px;
+            display: inline-block;
+            opacity: 0;
+            transition: opacity 0.3s ease-in-out;
+        }
+        .user-speech {
+            background-color: rgba(0, 120, 255, 0.7);
+        }
+        .llm-response {
+            background-color: rgba(255, 80, 120, 0.7);
+        }
+        .visible {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+
+<div class="subtitle-container">
+    <div id="subtitle-box" class="subtitle"></div>
+</div>
+
+<script>
+    const subtitleBox = document.getElementById('subtitle-box');
+    const hideTimer = { id: null };
+
+    // 服务端地址：默认跟随页面来源，可用 ?host=&port= 覆盖。
+    // 端口必须与 conf.yaml 中的 system_config.port 一致（默认 12393）。
+    const params = new URLSearchParams(window.location.search);
+    const wsHost = params.get('host') || window.location.hostname || 'localhost';
+    const wsPort = params.get('port') || '12393';
+    const wsUrl = `ws://${wsHost}:${wsPort}/ws/subtitles`;
+
+    let socket = null;
+
+    function show(text, className) {
+        subtitleBox.textContent = text;
+        subtitleBox.className = className;
+        if (hideTimer.id) {
+            clearTimeout(hideTimer.id);
+        }
+        // 8秒后自动隐藏字幕
+        hideTimer.id = setTimeout(() => {
+            subtitleBox.classList.remove('visible');
+        }, 8000);
+    }
+
+    function connect() {
+        console.log(`[connect] 正在连接 ${wsUrl}`);
+        socket = new WebSocket(wsUrl);
+
+        socket.onopen = function () {
+            console.log("[open] 字幕客户端连接成功！");
+            show("字幕连接成功！", 'subtitle visible');
+        };
+
+        socket.onmessage = function (event) {
+            let data;
+            try {
+                data = JSON.parse(event.data);
+            } catch (e) {
+                console.warn("[message] 无法解析的消息:", event.data);
+                return;
+            }
+
+            if (data.type === 'user_speech') {
+                show('You: ' + (data.text || ''), 'subtitle user-speech visible');
+            } else if (data.type === 'llm_response_partial') {
+                // 流式字幕：句子到达即显示
+                show('AI: ' + (data.text || ''), 'subtitle llm-response visible');
+            } else if (data.type === 'llm_response') {
+                // 完整回答（最终态）
+                show('AI: ' + (data.text || ''), 'subtitle llm-response visible');
+            }
+        };
+
+        socket.onclose = function () {
+            console.log('[close] 连接断开，3 秒后重连...');
+            show("字幕连接断开！正在重连...", 'subtitle visible');
+            setTimeout(connect, 3000);
+        };
+
+        socket.onerror = function () {
+            // WebSocket 的 error 事件通常不带 message 字段
+            console.error("[error] WebSocket 发生错误，请检查服务端是否运行");
+        };
+    }
+
+    connect();
+</script>
+
+</body>
+</html>

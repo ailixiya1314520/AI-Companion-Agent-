@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Questions & Ideas
+    url: https://github.com/half-baked/AI-Companion-Agent/discussions
+    about: Ask questions, share setups and discuss ideas here.
+  - name: 📖 Developer documentation
+    url: https://github.com/half-baked/AI-Companion-Agent/blob/main/DEV_DOC.md
+    about: Architecture, module map and gotchas.
+  - name: 🔒 Report a security vulnerability
+    url: https://github.com/half-baked/AI-Companion-Agent/blob/main/SECURITY.md
+    about: Please report security issues privately, not via public issues.

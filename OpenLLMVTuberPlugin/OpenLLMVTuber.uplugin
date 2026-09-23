@@ -1,0 +1,47 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "1.0.0",
+    "FriendlyName": "AI Companion Agent",
+    "Description": "Unreal Engine integration plugin for AI Companion Agent - WebSocket communication, Audio handling, Live2D model control",
+    "Category": "AI",
+    "CreatedBy": "AI Companion Agent Team",
+    "CreatedByURL": "",
+    "DocsURL": "",
+    "MarketplaceURL": "",
+    "SupportURL": "",
+    "CanContainContent": true,
+    "IsBetaVersion": false,
+    "IsExperimentalVersion": false,
+    "Installed": false,
+    "Modules": [
+        {
+            "Name": "OpenLLMVTuber",
+            "Type": "Runtime",
+            "LoadingPhase": "Default",
+            "PlatformAllowList": [
+                "Win64",
+                "Mac",
+                "Linux"
+            ]
+        }
+    ],
+    "Plugins": [
+        {
+            "Name": "WebSockets",
+            "Enabled": true
+        },
+        {
+            "Name": "JsonBlueprintSupport",
+            "Enabled": true
+        },
+        {
+            "Name": "AudioCapture",
+            "Enabled": true
+        },
+        {
+            "Name": "HTTP",
+            "Enabled": true
+        }
+    ]
+}

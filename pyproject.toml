@@ -1,0 +1,163 @@
+[project]
+<<<<<<< HEAD
+name = "ai-companion-agent"
+version = "1.1.0"
+description = "AI Companion Agent — a voice-interactive desktop companion with a Live2D avatar, transparent desktop-pet mode, affinity, long-term memory, natural-language reminders, pet mood, and an XP/achievement system."
+=======
+name = "open-llm-vtuber"
+version = "1.2.1"
+description = "Talk to any LLM with hands-free voice interaction, voice interruption, and Live2D taking face running locally across platforms"
+>>>>>>> 992309c0aa19845960228f880013d4685fde93b5
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+license = { text = "MIT" }
+authors = [{ name = "half-baked", email = "1437644501@qq.com" }]
+keywords = [
+    "live2d",
+    "ai-companion",
+    "desktop-pet",
+    "voice-assistant",
+    "vtuber",
+    "llm",
+    "tts",
+    "asr",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "anthropic>=0.40.0",
+    "azure-cognitiveservices-speech>=1.41.1",
+    "chardet>=5.2.0",
+    "cartesia>=2.0.0", 
+    "edge-tts>=7.0.0",
+    "elevenlabs>=1.0.0",
+    "fastapi[standard]>=0.115.8",
+    "groq>=0.13.0",
+    "httpx>=0.28.1",
+    "langdetect>=1.0.9",
+    "loguru>=0.7.2",
+    "mcp[cli]>=1.6.0",
+    "numpy>=1.26.4,<2",
+    "onnxruntime>=1.20.1",
+    "openai>=1.57.4",
+    "pillow>=10.0.0",
+    "pydub>=0.25.1",
+    "pysbd>=0.3.4",
+    "pyttsx3>=2.98",
+    "pyyaml>=6.0.2",
+    "requests>=2.32.3",
+    "ruamel-yaml>=0.18.10",
+    "scipy>=1.14.1",
+<<<<<<< HEAD
+    # 注意：sherpa-onnx 自带捆绑的 onnxruntime 运行库。
+    # 1.11+ 的 wheel 请求 ORT API 28（本机构建只支持 [1, 17]），初始化 ASR 时会直接原生崩溃，
+    # 因此锁定在 1.10.x。升级前务必先在本机验证 `uv run run_server.py` 能正常起服务。
+    "sherpa-onnx>=1.10.39,<1.11",
+    "silero-vad>=5.1.2",
+=======
+    "sherpa-onnx>=1.10.39",
+>>>>>>> 992309c0aa19845960228f880013d4685fde93b5
+    "soundfile>=0.12.1",
+    "tomli>=2.2.1",
+    "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torch>=2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "torch>=2.6.0; sys_platform != 'darwin'",
+    "tqdm>=4.67.1",
+    "uvicorn[standard]>=0.33.0",
+    "websocket-client>=1.8.0",
+    "letta-client>=0.1.100",
+    "duckduckgo-mcp-server>=0.1.1",
+]
+
+[project.optional-dependencies]
+bilibili = [
+    "aiohttp>=3.10.0",
+    "Brotli~=1.1.0",
+    "yarl>=1.12.0,<2.0"
+]
+
+[project.optional-dependencies]
+dev = [
+    "pre-commit>=4.1.0",
+    "ruff>=0.8.6",
+]
+
+[project.urls]
+Homepage = "https://github.com/half-baked/AI-Companion-Agent"
+Repository = "https://github.com/half-baked/AI-Companion-Agent"
+Issues = "https://github.com/half-baked/AI-Companion-Agent/issues"
+Changelog = "https://github.com/half-baked/AI-Companion-Agent/blob/main/CHANGELOG.md"
+Upstream = "https://github.com/t41372/Open-LLM-VTuber"
+
+# -----------------------------------------------------------------------------
+# 工具配置
+# -----------------------------------------------------------------------------
+[tool.ruff]
+line-length = 88
+target-version = "py310"
+exclude = [
+    ".git",
+    ".venv",
+    "frontend",
+    "GPT-SoVITS-v2-240821",
+    "live2d-models",
+    "models",
+    "cache",
+    "logs",
+    "build_pet",
+    "dist_pet",
+]
+
+[tool.ruff.lint]
+# 务实起点：正确性规则（pycodestyle 错误 + pyflakes）+ 导入排序。
+# 更严格的规则（UP / B / …）可在后续增量启用 —— 见 CONTRIBUTING.md。
+select = ["E4", "E7", "E9", "F", "I", "W6"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]
+"test_*.py" = ["E402"]
+
+# -----------------------------------------------------------------------------
+# Pixi（可选：conda 环境）
+# -----------------------------------------------------------------------------
+[tool.pixi.project]
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64"]
+
+[tool.pixi.pypi-dependencies]
+ai-companion-agent = { path = ".", editable = true }
+
+[tool.pixi.dependencies]
+cudnn = ">=8.0,<9"
+cudatoolkit = ">=11.0,<12"
+
+<<<<<<< HEAD
+# -----------------------------------------------------------------------------
+# 构建后端
+# -----------------------------------------------------------------------------
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lingxi_pet"]
+=======
+[tool.ruff]
+target-version = "py310"
+
+[tool.ruff.lint]
+# Ignore E402 (module level import not at top of file) for the run_bilibili_live.py script
+per-file-ignores = { "scripts/run_bilibili_live.py" = ["E402"] }
+>>>>>>> 992309c0aa19845960228f880013d4685fde93b5

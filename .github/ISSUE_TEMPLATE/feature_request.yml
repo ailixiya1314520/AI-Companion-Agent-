@@ -1,0 +1,72 @@
+name: 💡 Feature request
+description: Suggest an idea or improvement for AI Companion Agent
+title: "[Feature] "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping make AI Companion Agent better!
+        For open-ended questions or ideas, consider using
+        [Discussions](https://github.com/half-baked/AI-Companion-Agent/discussions) instead.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Preflight checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Is your feature request related to a problem?
+      description: A clear description of what the problem is.
+      placeholder: "I'm always frustrated when ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Describe the solution you'd like
+      description: What would you like to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Related area
+      multiple: true
+      options:
+        - Voice pipeline (VAD / ASR / TTS)
+        - LLM / Agent
+        - Live2D / expressions / motions
+        - Affinity
+        - Long-term memory
+        - Pet mood
+        - Reminders
+        - XP / achievements
+        - Desktop awareness
+        - Tool calling
+        - Web UI / WebSocket
+        - Configuration / DX
+        - Documentation
+        - Other
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mockups, references, or anything else that helps.
+    validations:
+      required: false
