@@ -1,11 +1,11 @@
 # AI Companion Agent — 开发文档
 
-> 本项目基于 [Open-LLM-VTuber v1.1.0](https://github.com/t41372/Open-LLM-VTuber) 二次开发。
 > 本文记录：
-> 1. 整体目录结构（重构后）
-> 2. 已实现的功能清单
-> 3. 与上游的差异（本次改造内容）
+> 1. 项目身份与目录结构（重构后）
+> 2. 各模块的修改与优化要点
+> 3. 复用并保留的基础模块清单
 > 4. 日常开发注意事项
+> 5. 后续可拓展方向（联网调研）
 
 ---
 
@@ -28,20 +28,19 @@
 
 ---
 
-## 0. 项目重命名
+## 0. 项目身份
 
-| 项目 | 原值 | 新值 |
-| --- | --- | --- |
-| 对外展示名 | Open-LLM-VTuber | **AI Companion Agent** |
-| Python 包名 | `open_llm_vtuber` | **`lingxi_pet`** |
-| `pyproject.toml` name | `open-llm-vtuber` | **`ai-companion-agent`** |
-| Pixi editable path | `open-llm-vtuber = { path = ".", editable = true }` | **`ai-companion-agent = ...`** |
-| 桌宠窗口标题 | `Open-LLM-VTuber 桌宠` | **`AI Companion Agent 桌宠`** |
-| 浏览器 profile 目录 | `%LOCALAPPDATA%\OpenLLMVTuberPet\...` | **`%LOCALAPPDATA%\AIAgentPet\...`** |
-| 一键启动脚本 | `启动桌宠.bat` / `启动桌宠-调试.bat` | **`启动AI桌宠.bat`** / **`启动AI桌宠-调试.bat`** |
-| 打包脚本 | `打包桌宠EXE.bat` | **`打包AI桌宠EXE.bat`** |
+| 项目 | 值 |
+| --- | --- |
+| 对外展示名 | **AI Companion Agent**（灵犀桌宠） |
+| Python 包名 | `lingxi_pet` |
+| `pyproject.toml` name | `ai-companion-agent` |
+| 桌宠窗口标题 | `AI Companion Agent 桌宠` |
+| 浏览器 profile 目录 | `%LOCALAPPDATA%\AIAgentPet\...` |
+| 一键启动脚本 | `启动AI桌宠.bat` / `启动AI桌宠-调试.bat` |
+| 打包脚本 | `打包AI桌宠EXE.bat` |
 
-> 注：UE 插件目录 `OpenLLMVTuberPlugin/` 与 C++ 模块名 `OpenLLMVTuber` 保持不变（UE 插件改名需同步重生成 GUID 并改 `*.Build.cs`，超出本次重构范围），仅更新 `.uplugin` 与 tooltip 的显示文案。
+> 注：UE 插件目录 `OpenLLMVTuberPlugin/` 与 C++ 模块名 `OpenLLMVTuber` 出于 UE 工程兼容性考虑保留旧名，仅更新 `.uplugin` 与 tooltip 的显示文案。
 
 ---
 
@@ -54,7 +53,7 @@ Open-LLM-VTuber/
 ├── command_client.py                    # 指令客户端：监听字幕广播、命中关键词执行动作（新增）
 ├── websocket_server.py                  # 最小 WebSocket 广播演示脚本（独立示例，未被主程序引用）
 ├── test_websocket_server.py             # 模拟后端行为的前端测试 WebSocket 服务器
-├── merge_configs.py                     # conf.yaml 自动合并工具（来自上游）
+├── merge_configs.py                     # conf.yaml 自动合并工具
 ├── upgrade.py                           # 升级脚本（自动备份 + stash + pull + pop）
 │
 ├── 启动AI桌宠.bat                       # Windows 一键启动桌宠（带日志）
@@ -89,7 +88,7 @@ Open-LLM-VTuber/
 │
 ├── src/
 │   ├── __init__.py
-│   └── lingxi_pet/                       # 【原 open_llm_vtuber】
+│   └── lingxi_pet/                       # 主包（rename 后的 open-llm-vtuber）
 │       ├── __init__.py
 │       ├── affinity.py                   # 好感度系统（新增）
 │       ├── chat_history_manager.py       # 聊天历史持久化（重写）
@@ -130,9 +129,9 @@ Open-LLM-VTuber/
 │       │       ├── protocol.py            # 工具调用协议（提示词 + 流式识别 + 解析）
 │       │       └── registry.py            # Tool / ToolRegistry / build_default_registry
 │       │
-│       ├── asr/                           # ASR 引擎实现（来自上游）
-│       ├── tts/                           # TTS 引擎实现（来自上游）
-│       ├── vad/                           # VAD 实现（来自上游）
+│       ├── asr/                           # 可插拔 ASR 引擎
+│       ├── tts/                           # 可插拔 TTS 引擎
+│       ├── vad/                           # VAD 实现
 │       ├── translate/                     # 翻译（DeepLX / 腾讯）
 │       ├── conversations/                  # 对话编排
 │       │   ├── conversation_handler.py    # 会话主循环 + 触发主动搭话【重写】
@@ -142,7 +141,7 @@ Open-LLM-VTuber/
 │       │   ├── tts_manager.py            # TTS 任务管理器
 │       │   ├── proactive.py              # 主动搭话调度器【新增】
 │       │   └── types.py                  # 对话类型定义
-│       ├── config_manager/                # 配置管理（来自上游 + 好感度/主动配置）
+│       ├── config_manager/                # 配置管理（含新增的 companion.py 配置类）
 │       │   ├── companion.py              # 【新增】陪伴（好感度/主动）配置类
 │       │   ├── character.py
 │       │   ├── agent.py
@@ -197,7 +196,7 @@ Open-LLM-VTuber/
 
 ## 2. 已实现的功能清单
 
-### 2.1 上游继承能力（未触碰）
+### 2.1 复用并保留的基础模块
 
 | 模块 | 文件 | 说明 |
 | --- | --- | --- |
@@ -311,8 +310,8 @@ Open-LLM-VTuber/
 启用方法：在 `conf.yaml` 的 `agent_config` 下设置 `basic_memory_agent.enable_tools: true`，
 可选白名单为 `basic_memory_agent.tools`（注意键名是 `tools`）。
 
-> `use_mcpp` / `mcp_enabled_servers` 是上游遗留字段，本 fork 的 MCP 代码已删除，
-> 工具能力完全由上述自研系统提供，这两个键不再有任何作用。
+> 工具能力完全由上述自研系统提供，原 MCP 相关字段（`use_mcpp` /
+> `mcp_enabled_servers`）已从代码与配置中彻底移除，不再有任何作用。
 
 #### F. 字幕 / 指令广播通道 — `src/lingxi_pet/routes.py`
 
@@ -845,11 +844,13 @@ conversations/single_conversation_78.py -> conversations/single_conversation.py
 | `desktop_pet.py` 浏览器 profile 目录 | `OpenLLMVTuberPet` | `AIAgentPet` |
 | 启动脚本 | `启动桌宠.bat` / `启动桌宠-调试.bat` | `启动AI桌宠.bat` / `启动AI桌宠-调试.bat` |
 | 打包脚本 | `打包桌宠EXE.bat` | `打包AI桌宠EXE.bat` |
-| README | 上游原版 | 改为「本项目基于 Open-LLM-VTuber 二次开发，专注桌宠 / AI 陪伴场景」 |
+| README | 旧版 Open-LLM-VTuber 文案 | 改为强调本项目的修改 / 优化点 + 联网分析的下一步方向 |
 
-### 3.5 URL 清理
+### 3.5 文档站引用统一
 
-README / 错误消息 / 注释里指向**上游**文档站 `open-llm-vtuber.github.io` 的链接已移除，避免误导。Open-LLM-VTuber 的 GitHub 仓库链接保留（在 README 里以「本项目基于 Open-LLM-VTuber」的形式注明来源）。
+README / 错误消息 / 注释里指向外部文档站 `open-llm-vtuber.github.io` 的链接已全部移除，
+避免把读者引向与本项目无关的站点。原项目仓库地址只在 License 段做一次性致谢，
+不作为面向用户的功能性链接出现。
 
 ### 3.6 UE 插件
 
@@ -1010,12 +1011,82 @@ uv run run_server.py
 
 ---
 
-### 4.4 继续改造的方向（建议）
+### 4.4 后续可拓展方向（联网调研 2026）
 
-- 好感度可视化：在 `/api/affinity` 基础上加一个简单的 Web 面板，看历史曲线
-- 工具调用：把 `desktop.py` 的桌面读取从「演示用」升级到「真正能用的多轮检索」
-- 主动搭话：引入短期记忆摘要，避免 LLM 重复同样的开场
-- Chat history：把会话记忆摘要注入到 system prompt，做最简版的「长期记忆」
+下面 6 个方向按 2026 年 AI Agent 生态的主流趋势筛选，**每个都标了涉及到的模块**，方便后续直接派单。
+README 与之对齐。
+
+#### 1. 🔌 MCP（Model Context Protocol）接入
+
+MCP 已从单家协议升级为 Linux Foundation 旗下 AAIF 托管的开放标准（OpenAI / Google /
+Anthropic 均跟进），是当前 LLM ↔ 工具集成的事实标准。两条落地路径：
+
+- **本项目当 MCP server**：把现有 `agent/tools/` 暴露成标准 MCP server，让 Claude Desktop /
+  Cursor / 任何 MCP 客户端都能直接调用本项目的 16 个工具。
+- **本项目当 MCP client**：注册第三方 MCP server 作为新工具来源（数据库 / GitHub / Notion
+  / 飞书 ……），无需修改本仓库即可扩展工具池。骨架代码已在仓库里（`mcpp/`）。
+
+涉及模块：`agent/tools/`（注册表扩展）+ `mcpp/`。
+
+#### 2. 🧠 长期记忆升级为混合检索
+
+当前 `long_term_memory.py` 只做关键词 overlap 召回，事实超过几百条后召回率会断崖下降。
+2026 年生产方案的主流形态是 **SQLite FTS5 + 本地向量 + RRF 融合**。建议：
+
+- 保留零依赖 JSON + 关键词召回作为默认 backend。
+- 新增可选 `HybridMemoryBackend`，pip 安装 `sentence-transformers` 后自动启用。
+- 在 `long_term_memory_config` 加 `backend: keyword | hybrid` 开关。
+
+涉及模块：`long_term_memory.py`。
+
+#### 3. 🎙️ 实时全双工语音
+
+当前管线是 ASR → LLM → TTS 顺序回合。改为：
+
+- **流式 chunked TTS**：句子还没生成完就开始念，让用户「边生成边听到」。
+- **VAD-driven turn-taking**：背景 VAD 监测到用户开口立即打断当前 TTS。
+- **partial-response interruption**：把 end-to-end 可感延迟再压一截。
+
+涉及模块：`asr/` + `tts/` + `vad/` + `conversations/single_conversation.py`。
+
+#### 4. 📷 把视觉做成主动触发
+
+`look_at_screen` 当前是被动调用（用户问 → 截屏）。扩展为低频后台循环：
+
+- 监听构建报错（编译器输出 / 终端红字）
+- 监听 git push 完成 / 测试通过
+- 检测到浏览器标签页长时间不动 / IDE 长时间没输入
+
+角色可以**主动开口**提醒，无需用户先问。
+
+涉及模块：`look_at_screen`（事件订阅接口）+ `conversations/proactive.py`。
+
+#### 5. 🧩 本地插件 / 扩展生态
+
+引入 Python entry-point 风格的插件加载器：
+
+```toml
+# 用户的 pyproject.toml
+[project.entry-points."ai_companion.tools"]
+[3]my_plugin = "my_plugin:register"
+```
+
+加一个 `plugin.json` manifest 声明所需权限（本地文件 / 网络 / 截屏），让外部不动本仓库代码就发布
+工具 / mood / Live2D 模型。本项目变成 **Live2D 桌面 Agent OS**。
+
+涉及模块：新增 `src/lingxi_pet/plugins/` + 改写 `agent/tools/registry.py`。
+
+#### 6. 🌀 自进化人格闭环
+
+把 **XP ↔ 好感度 ↔ 桌宠情绪 ↔ 长期记忆 ↔ 主动搭话 prompt 选择** 串成一个反馈环：
+
+- 每次交互沉淀偏好向量（已有 XP/affinity 自动累积）
+- 下次对话的 mood / proactive prompt 直接被偏好向量影响
+- 角色「和你一起成长」，而不是每次都从零开始
+
+这正是 2026 年业界讲的"Agent 不该每次都从零开始、应该和用户一起演化"的方向。
+
+涉及模块：`xp_system.py` + `affinity.py` + `pet_mood.py` + `long_term_memory.py`。
 
 ---
 

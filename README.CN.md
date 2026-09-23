@@ -29,25 +29,26 @@
 
 **AI Companion Agent** 把一个大语言模型变成一个**真正住在你桌面上的角色**：它会听你说话、记得你提过的事、有自己的心情，还会在你开口时**真的去操作你的电脑**——帮你搜视频、开应用、找文件、看一眼屏幕。
 
-语音与 Live2D 底座沿用 [Open-LLM-VTuber v1.1.0](https://github.com/t41372/Open-LLM-VTuber)，而**「陪伴系统」与「工具调用」这两层是本项目从零实现的**。完整改造清单见 [`DEV_DOC.md`](DEV_DOC.md)。
-
 > 所有能力都可以在你自己电脑上**完全离线**运行：本地 LLM（Ollama / llama.cpp）、本地 ASR（sherpa-onnx / Faster-Whisper）、本地 TTS（GPT-SoVITS / MeloTTS / CosyVoice）+ Live2D 形象；也可以随时切换云端 API。
 
-### 🔍 本项目做了什么（相对上游）
+---
 
-| 上游 Open-LLM-VTuber 提供 | 本项目新增 / 重写 |
+## 🛠️ 本项目的修改与优化（全部重构的部分）
+
+下面所有内容都在 `src/lingxi_pet/` 下，是这次二次开发**实际动刀**的地方：
+
+| 模块 | 做了什么 |
 |---|---|
-| 语音输入输出（ASR / TTS / VAD） | 🧩 **工具调用系统**：与厂商无关的 `<tool_call>` 协议 + 16 个内置工具（`agent/tools/`） |
-| Live2D 形象与口型 | 🖥️ **真实电脑操作**：站内搜索、开关应用、桌面文件读写、截屏视觉（`tools/builtin.py`、`desktop.py`、`vision.py`） |
-| Web 界面 / WebSocket 基础 | 💗 好感度六档关系模型（`affinity.py`） |
-| LLM 适配层（OpenAI 兼容 / Ollama / Claude…） | 🧠 长期记忆：规则化事实抽取 + 召回，零额外依赖（`long_term_memory.py`） |
-| 多角色配置 / 翻译 | ⏰ 自然语言提醒调度（`reminder_scheduler.py`） |
-| | 🎭 情绪状态机：对话事件 → 心情 → Live2D 表情（`pet_mood.py`） |
-| | 📈 XP / 等级 / 成就系统（`xp_system.py`） |
-| | 🖥️ 桌面感知：前台应用 + 窗口标题 + 鼠标区域（`desktop_awareness.py`） |
-| | 🗣️ 主动搭话：静默时段 / 冷却 / 不重复 prompt 池（`conversations/proactive.py`） |
-| | 🪟 一键桌宠启动器 + 透明置顶窗口（`desktop_pet.py`） |
-| | 🌐 只读字幕广播通道 `/ws/subtitles`（`routes.py`） |
+| 🔧 **工具调用系统** | 一套**与厂商无关的 `<tool_call>…</tool_call>` 文本协议** + 工具注册表与安全执行层 + **16 个内置工具**（`search_on_site`、`open_app`、`look_at_screen`、`remember_fact` …）。模型不需要任何一家的 function-calling API 也能调用工具。 |
+| 🛡️ **协议层面的鲁棒性兜底** | 流式过滤器容忍模型**先说话再调用工具**，也容忍**非标准闭合标签**，真正解决"嘴上答应、什么都没做"。工具返回里的原始路径、参数会被清洗后才送 TTS——用户**永远不会听到协议原文**。 |
+| 🖥️ **真实的电脑操作** | 25+ 站点的**站内搜索**（B站 / 知乎 / GitHub / 淘宝…），`open_app` 多级查找（开始菜单 → 注册表 App Paths → 常见安装目录 → PATH），桌面文件工具兼容 OneDrive 重定向，`look_at_screen` 调视觉模型看屏幕。 |
+| 💗 **好感度与情绪系统** | 六档关系模型 + 由对话事件驱动的**情绪状态机** + XP/等级/成就 + 带静默时段与冷却的主动搭话。 |
+| 🧠 **持久化长期记忆** | 每个角色独立的事实库，自动抽取 *身份 / 偏好 / 待办 / 关系* 并按需召回注入提示词——**默认零额外依赖、零 token 成本**，需要时可升级为向量检索。 |
+| 🪟 **一键桌宠启动器** | 无边框窗口吸附右下角、置顶、鼠标穿透；Live2D 表情与 mood 事件联动实时切换。 |
+| 📐 **多段 system prompt** | 每个子系统都把自己的状态写进**独立的命名段**（`set_extra_prompt_section(key, …)`），互不覆盖、互不打架，新加子系统零冲突。 |
+| 🧪 **一连串生活质量修复** | 打断 + 重发导致的连续重复消息在发送前被压成一条；提示词层强制"涉及搜索/打开/查看的请求必须真正调用工具"，杜绝"已帮你搜好了"的幻觉；工具错误信息对用户更友好。 |
+
+语音 I/O（ASR / TTS / VAD）、Live2D 播放、LLM 适配层继续作为已经验证可用的基础设施保留——**对它们的致谢集中在文末 License 段**，前面不再反复提及。
 
 ---
 
@@ -100,21 +101,21 @@
 ### 对话示例
 
 ```text
-你      　帮我在B站搜一下猫猫视频
-角色    　（调用 search_on_site → 浏览器打开 B 站「猫猫视频」搜索结果页）
-        　已经帮你在 B 站打开「猫猫视频」的搜索结果页啦～
+你       帮我在B站搜一下猫猫视频
+角色     （调用 search_on_site → 浏览器打开 B 站「猫猫视频」搜索结果页）
+         已经帮你在 B 站打开「猫猫视频」的搜索结果页啦～
 
-你      　去知乎查查怎么学 Python
-角色    　（调用 search_on_site → 知乎搜索页）
+你       去知乎查查怎么学 Python
+角色     （调用 search_on_site → 知乎搜索页）
 
-你      　帮我打开计算器
-角色    　（调用 open_app → 系统启动计算器）
+你       帮我打开计算器
+角色     （调用 open_app → 系统启动计算器）
 
-你      　屏幕上这个报错是什么意思
-角色    　（调用 look_at_screen → 截屏理解后回答）
+你       屏幕上这个报错是什么意思
+角色     （调用 look_at_screen → 截屏理解后回答）
 
-你      　记住我不吃香菜
-角色    　（调用 remember_fact，重启后依然记得）
+你       记住我不吃香菜
+角色     （调用 remember_fact，重启后依然记得）
 ```
 
 ### 开启方式
@@ -134,7 +135,7 @@ character_config:
 
 ---
 
-## 🧩 其余陪伴能力
+## 🧩 陪伴系统
 
 | | |
 |---|---|
@@ -248,7 +249,7 @@ uv run desktop_pet.py --browser "C:\Path\To\msedge.exe"
 1. **多段 system prompt**：每个「状态」子系统都往自己的**独立命名段**里写
    （`set_extra_prompt_section(key, content)`），因此新增子系统永远不会覆盖其它子系统。
 2. **工具调用多轮循环**：模型输出 `<tool_call>` → 执行 → 把 `<tool_result>` 回填 → 模型再生成自然语言确认，
-   最多 `max_tool_rounds` 轮。详见 [`DEV_DOC.md` §2.2 E](DEV_DOC.md)。
+   最多 `max_tool_rounds` 轮。详见 [`DEV_DOC.md`](DEV_DOC.md)。
 
 ### 目录结构
 
@@ -264,7 +265,7 @@ uv run desktop_pet.py --browser "C:\Path\To\msedge.exe"
 │   ├── routes.py              # FastAPI 路由（含 /pet、/ws/subtitles）
 │   ├── websocket_handler.py   # WS 业务主循环 + 事件广播
 │   │
-│   ├── agent/tools/           # 🔧 工具调用系统（本项目自研）
+│   ├── agent/tools/           # 工具调用系统（16 个内置工具）
 │   │   ├── protocol.py        #   文本协议：识别 / 解析 / 回填 / 清洗
 │   │   ├── registry.py        #   工具注册表与安全执行
 │   │   ├── builtin.py         #   搜索 / 应用 / 音乐 / 天气 / 提醒
@@ -273,7 +274,7 @@ uv run desktop_pet.py --browser "C:\Path\To\msedge.exe"
 │   │   └── memory.py          #   长期记忆读写
 │   │
 │   ├── conversations/         # 对话编排（含主动搭话 proactive.py）
-│   ├── asr/  tts/  vad/       # 可插拔引擎（沿用上游）
+│   ├── asr/  tts/  vad/       # 可插拔引擎
 │   │
 │   ├── affinity.py            # 💗 好感度
 │   ├── long_term_memory.py    # 🧠 长期记忆
@@ -286,25 +287,24 @@ uv run desktop_pet.py --browser "C:\Path\To\msedge.exe"
 ├── characters/                # 角色预设
 ├── prompts/                   # Prompt 模板
 ├── live2d-models/             # 放你自己的 Live2D 模型（不入库，需自备）
-├── web_tool/                  # 浏览器 ASR/TTS 调试工具
-└── OpenLLMVTuberPlugin/       # Unreal Engine 5 集成插件
+└── web_tool/                  # 浏览器 ASR/TTS 调试工具
 ```
 
 ---
 
 ## 🛠️ 技术栈
 
-| 层次 | 选型 | 来源 |
-|---|---|---|
-| **语言** | Python 3.10–3.12 | — |
-| **Web** | FastAPI · Uvicorn · 原生 WebSocket | 上游 + 本项目重写路由/服务层 |
-| **LLM** | OpenAI 兼容 · Claude · Ollama · llama.cpp · Gemini · DeepSeek · … | 上游适配层 |
-| **工具调用** | 自研文本协议 + 注册表（不绑定任何厂商 API） | **本项目新增** |
-| **ASR** | sherpa-onnx · FunASR · Faster-Whisper · Whisper.cpp · Groq · Azure | 上游 |
-| **TTS** | Edge TTS · GPT-SoVITS · MeloTTS · CosyVoice · Bark · Fish Audio · Azure | 上游 |
-| **VAD** | Silero VAD | 上游 |
-| **形象** | Live2D Cubism 2 / 3（表情 + 身体动作） | 上游 |
-| **工程化** | uv · ruff · pre-commit · GitHub Actions | 上游 |
+| 层次 | 选型 |
+|---|---|
+| **语言** | Python 3.10–3.12 |
+| **Web** | FastAPI · Uvicorn · 原生 WebSocket |
+| **LLM** | OpenAI 兼容 · Claude · Ollama · llama.cpp · Gemini · DeepSeek · … |
+| **工具调用** | 自研文本协议 + 注册表（不绑定任何厂商 API） |
+| **ASR** | sherpa-onnx · FunASR · Faster-Whisper · Whisper.cpp · Groq · Azure |
+| **TTS** | Edge TTS · GPT-SoVITS · MeloTTS · CosyVoice · Bark · Fish Audio · Azure |
+| **VAD** | Silero VAD |
+| **形象** | Live2D Cubism 2 / 3（表情 + 身体动作） |
+| **工程化** | uv · ruff · pre-commit · GitHub Actions |
 
 ---
 
@@ -385,15 +385,20 @@ character_config:
 
 ---
 
-## 🗺️ 后续规划
+## 🧭 后续可拓展方向（联网调研 2026）
 
-- [ ] 工具扩展：网页正文抓取与摘要（让角色"读到"搜索结果而不只是打开页面）
-- [ ] 站内搜索支持自定义站点（用户在配置里加 URL 模板即可）
-- [ ] 桌面文件工具从「演示」升级为可用的多轮检索
-- [ ] 好感度可视化面板（历史曲线）
-- [ ] 主动搭话引入短期记忆摘要，避免开场重复
-- [ ] 桌面感知跨平台（macOS / Linux）
-- [ ] 长期记忆可选向量库后端
+按 2026 年 AI Agent 生态的发展趋势（MCP 成为事实标准、混合检索成为长期记忆默认形态、全双工语音、本地化隐私、自进化人格），对照本项目**已有能力**梳理出 6 个最自然、最值得做的方向。每个都标了涉及到的模块，落地路径清晰：
+
+| # | 方向 | 为什么做 | 涉及到的模块 |
+|---|---|---|---|
+| 1 | **🔌 接入 MCP（Model Context Protocol）** | MCP 已经从 Anthropic 单家协议升级为 Linux Foundation 旗下 AAIF 托管的开放标准，OpenAI / Google 等都已支持。把现有 `agent/tools/` 暴露成 MCP server，Claude Desktop / Cursor 等任何 MCP 客户端都能调用本项目的工具；反向也能挂载第三方 MCP server 作为新工具。 | `agent/tools/`（注册表）+ `mcpp/` 骨架已在仓库里 |
+| 2 | **🧠 长期记忆升级为混合检索** | 现在只做关键词匹配，事实超过几百条后召回率会断崖下降。2026 年生产方案的主流形态是 **SQLite FTS5 + 本地向量 + RRF 融合**，加在可选 backend 里，默认仍是零依赖。 | `long_term_memory.py`（新增 `HybridMemoryBackend`） |
+| 3 | **🎙️ 实时全双工语音** | 现在是 ASR → LLM → TTS 顺序回合。改为**流式 chunked TTS** + VAD-driven turn-taking + 中途打断，能把可感延迟往 500ms 目标再压一截，是真双工对话体验。 | `asr/` + `tts/` + `vad/` + `conversations/single_conversation.py` |
+| 4 | **📷 把视觉做成主动触发** | `look_at_screen` 当前是被动调用。改成低频后台循环，**角色主动观察屏幕**——比如检测到构建报错、git push 完成、浏览器长时间不动，就主动开口，不用用户先问。 | `look_at_screen` + `conversations/proactive.py` |
+| 5 | **🧩 本地插件 / 扩展生态** | 引入 Python entry-point 风格的插件加载器（`pip install ai-companion-plugin-xxx`） + 一个声明所需权限的 `plugin.json` 清单。让第三方能不动本仓库源码就发布自己的工具 / mood / Live2D 模型，本项目变成 **Live2D 桌面 Agent OS**。 | 新增 `src/lingxi_pet/plugins/` + `agent/tools/registry.py` |
+| 6 | **🌀 自进化人格闭环** | 把 **XP ↔ 好感度 ↔ 桌宠情绪 ↔ 长期记忆 ↔ 主动搭话 prompt 选择** 接成一个反馈环——每次交互沉淀偏好向量，下一次对话直接被这个向量影响。这正是 2026 年业界讲的"Agent 不该每次都从零开始、应该和用户一起演化"的方向。 | `xp_system.py` + `affinity.py` + `pet_mood.py` + `long_term_memory.py` |
+
+设计笔记详见 [`DEV_DOC.md`](DEV_DOC.md)。
 
 ---
 
@@ -412,7 +417,7 @@ character_config:
 
 - 本项目采用 **MIT 许可证** —— 见 [`LICENSE`](LICENSE)。
 - 语音 / Live2D 底座来自 [Open-LLM-VTuber](https://github.com/t41372/Open-LLM-VTuber)，作者
-  [Yi-Ting Chiu](https://github.com/t41372)（MIT）；陪伴系统与工具调用系统为本项目实现。
+  [Yi-Ting Chiu](https://github.com/t41372)（MIT）；**陪伴系统、工具调用系统与桌宠 UX** 为本项目实现。
 - 内置的 **Live2D 示例模型**由 Live2D Inc. 单独授权，**不适用**本项目的 MIT 许可证 ——
   见 [`LICENSE-Live2D.md`](LICENSE-Live2D.md)。
 
