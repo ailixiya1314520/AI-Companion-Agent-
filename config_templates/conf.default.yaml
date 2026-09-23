@@ -67,24 +67,23 @@ character_config:
         faster_first_response: True
         # Method for segmenting sentences: 'regex' or 'pysbd'
         segment_method: 'pysbd'
-        # Use MCP (Model Context Protocol) Plus to let the LLM have the ability to use tools
-        # 'Plus' means that it has the ability to call tools by using OpenAI API.
-        use_mcpp: True
-        mcp_enabled_servers: ["time", "ddg-search"] # Enabled MCP servers
-
-        # ===== Tool calling (let the AI inspect the desktop, check weather, etc.) =====
-        # When enabled, the AI can call tools, e.g. "what's on my desktop?".
+        # ===== Tool calling (let the AI really act on your computer) =====
+        # When enabled, the AI can search sites, launch apps, read desktop files,
+        # look at your screen, etc. — e.g. "search Bilibili for cat videos".
         enable_tools: False
         # Maximum number of tool-calling rounds per user turn
         max_tool_rounds: 3
-        # Whitelist of tool names. Leave empty / omit to enable all built-in tools:
-        #   get_desktop_info, list_desktop_files, find_latest_file,
-        #   read_desktop_text_file, open_desktop_file,
-        #   get_weather, set_reminder, list_reminders, play_music
+        # Whitelist of tool names. Leave empty / omit to enable all 16 built-in tools:
+        #   actions: open_app, open_website, search_on_site, play_music,
+        #            get_weather, set_reminder, list_reminders
+        #   desktop: get_desktop_info, list_desktop_files, find_latest_file,
+        #            read_desktop_text_file, open_desktop_file
+        #   screen:  look_at_screen
+        #   memory:  remember_fact, recall_memory, forget_memory
         # tools:
-        #   - list_desktop_files
-        #   - find_latest_file
-        #   - read_desktop_text_file
+        #   - search_on_site
+        #   - open_app
+        #   - look_at_screen
 
       mem0_agent:
         vector_store:

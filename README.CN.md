@@ -4,8 +4,8 @@
   <h1>AI Companion Agent · 灵犀桌宠</h1>
 
   <p>
-    <strong>会看、会听、会记、会有情绪的桌宠型 AI 伴侣</strong><br/>
-    实时语音对话 · 视觉感知 · 透明背景桌宠模式 ·<br/>
+    <strong>会看、会听、会记、会有情绪，还能真的帮你操作电脑的桌宠型 AI 伴侣</strong><br/>
+    实时语音对话 · 工具调用（搜索 / 开关应用 / 看屏幕 / 管文件）· 透明背景桌宠模式 ·<br/>
     好感度 · 长期记忆 · 自然语言提醒 · 桌宠情绪 · XP 等级与成就
   </p>
 
@@ -13,13 +13,13 @@
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python"></a>
     <a href="#"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6?logo=windows&logoColor=white" alt="Platform"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3DA639?logo=opensourceinitiative&logoColor=white" alt="License: MIT"></a>
-    <img src="https://img.shields.io/badge/Status-Active%20Development-orange" alt="Status">
+    <img src="https://img.shields.io/badge/Tools-16%20built--in-8A2BE2" alt="Built-in tools">
     <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/Code%20style-ruff-261230?logo=ruff&logoColor=white" alt="Ruff"></a>
     <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen" alt="PRs Welcome"></a>
   </p>
 
   <p>
-    <b>简体中文</b> · <a href="README.md">English</a> ·
+    <b>简体中文</b> · <a href="README.md">English</a> · <a href="README.JP.md">日本語</a> · <a href="README.KR.md">한국어</a> ·
     <a href="DEV_DOC.md">开发文档</a> ·
     <a href="CHANGELOG.md">更新日志</a>
   </p>
@@ -29,26 +29,125 @@
 
 ## ✨ 这是什么？
 
-**AI Companion Agent** 把一个大语言模型变成一个**真正住在你桌面上的角色**。它不只是一个会发声的聊天机器人——它会记住你、留意你在做什么、有自己的心情、会因为你的陪伴给你发经验值，还会提醒你起来喝口水。
+**AI Companion Agent** 把一个大语言模型变成一个**真正住在你桌面上的角色**：它会听你说话、记得你提过的事、有自己的心情，还会在你开口时**真的去操作你的电脑**——帮你搜视频、开应用、找文件、看一眼屏幕。
 
-所有功能都可以在你自己的电脑上**完全离线**运行：本地 LLM（Ollama / llama.cpp）、本地 ASR（sherpa-onnx / Faster-Whisper）、本地 TTS（GPT-SoVITS / MeloTTS / CosyVoice），再加一个 **Live2D** 形象。当然，你也可以随时切换到云端 API。
+语音与 Live2D 底座沿用 [Open-LLM-VTuber v1.1.0](https://github.com/t41372/Open-LLM-VTuber)，而**「陪伴系统」与「工具调用」这两层是本项目从零实现的**。完整改造清单见 [`DEV_DOC.md`](DEV_DOC.md)。
 
-> 本项目基于 [**Open-LLM-VTuber v1.1.0**](https://github.com/t41372/Open-LLM-VTuber) 二次开发，
-> 围绕**桌宠陪伴**场景做了系统性重构与扩展。语音 / Live2D 底座沿用上游，在此基础上补齐了一整套「陪伴感」系统。
-> 完整改造清单见 [`DEV_DOC.md`](DEV_DOC.md)。
+> 所有能力都可以在你自己电脑上**完全离线**运行：本地 LLM（Ollama / llama.cpp）、本地 ASR（sherpa-onnx / Faster-Whisper）、本地 TTS（GPT-SoVITS / MeloTTS / CosyVoice）+ Live2D 形象；也可以随时切换云端 API。
 
-### 差异化亮点
+### 🔍 本项目做了什么（相对上游）
+
+| 上游 Open-LLM-VTuber 提供 | 本项目新增 / 重写 |
+|---|---|
+| 语音输入输出（ASR / TTS / VAD） | 🧩 **工具调用系统**：与厂商无关的 `<tool_call>` 协议 + 16 个内置工具（`agent/tools/`） |
+| Live2D 形象与口型 | 🖥️ **真实电脑操作**：站内搜索、开关应用、桌面文件读写、截屏视觉（`tools/builtin.py`、`desktop.py`、`vision.py`） |
+| Web 界面 / WebSocket 基础 | 💗 好感度六档关系模型（`affinity.py`） |
+| LLM 适配层（OpenAI 兼容 / Ollama / Claude…） | 🧠 长期记忆：规则化事实抽取 + 召回，零额外依赖（`long_term_memory.py`） |
+| 多角色配置 / 翻译 | ⏰ 自然语言提醒调度（`reminder_scheduler.py`） |
+| | 🎭 情绪状态机：对话事件 → 心情 → Live2D 表情（`pet_mood.py`） |
+| | 📈 XP / 等级 / 成就系统（`xp_system.py`） |
+| | 🖥️ 桌面感知：前台应用 + 窗口标题 + 鼠标区域（`desktop_awareness.py`） |
+| | 🗣️ 主动搭话：静默时段 / 冷却 / 不重复 prompt 池（`conversations/proactive.py`） |
+| | 🪟 一键桌宠启动器 + 透明置顶窗口（`desktop_pet.py`） |
+| | 🌐 只读字幕广播通道 `/ws/subtitles`（`routes.py`） |
+
+---
+
+## 🔧 工具调用：让角色真的能操作你的电脑
+
+这是本项目最核心的自研能力。角色不是「嘴上说说」，而是**真的会打开浏览器、启动应用、读取文件、看你的屏幕**。
+
+### 工作方式
+
+采用**与厂商无关的文本协议**，无需依赖某家的 function-calling API：
+
+```text
+模型输出：<tool_call>{"name": "search_on_site", "arguments": {"site": "bilibili", "keyword": "猫猫视频"}}</tool_call>
+        ↓  流式识别 → 解析 → 执行
+系统回填：<tool_result>...</tool_result>
+        ↓
+模型输出：自然语言确认（用户看不到协议原文）
+```
+
+- 流式过滤器容忍「模型先说话再调用工具」以及**非标准闭合标签**，不会出现「答应了却没做」
+- 明确的静默约定：协议文本与工具原始返回值永远不会念给用户
+- 提示词强制约束：涉及搜索 / 打开 / 查看类请求必须**先调用工具**，不允许凭空宣称「已经帮你搜好了」
+
+### 内置工具（16 个）
+
+| 工具 | 作用 |
+|---|---|
+| `search_on_site(site, keyword)` | **站内搜索**：在 B站 / 知乎 / 淘宝 / GitHub 等 25 个站点内搜关键词并打开结果页 |
+| `open_website(target)` | 打开网址；也能理解「在B站搜索猫猫视频」这类长句，或退回全网搜索 |
+| `open_app(app_name)` | 启动本机应用（开始菜单快捷方式 → 注册表 App Paths → 常见安装目录 → PATH 逐级匹配） |
+| `get_desktop_info()` | 桌面路径 + 顶层文件数量（兼容 OneDrive 重定向 / 中文桌面） |
+| `list_desktop_files(keyword, file_type, limit, subfolder)` | 按关键词 / 类型列桌面文件，按修改时间倒序 |
+| `find_latest_file(keyword, file_type)` | 找桌面上最近修改的某个文件 |
+| `read_desktop_text_file(file_name, max_chars)` | 读取桌面文本文件内容（txt / md / json / py / csv…） |
+| `open_desktop_file(file_name)` | 用系统默认程序打开桌面文件或文件夹 |
+| `look_at_screen(question)` | 截屏交给视觉模型，回答「屏幕上这个报错是什么」 |
+| `remember_fact(text, category)` | 写入长期记忆（身份 / 偏好 / 待办 / 关系） |
+| `recall_memory(query, top_k)` | 按关键词检索长期记忆 |
+| `forget_memory(keyword)` | 删除指定记忆 |
+| `set_reminder(text)` / `list_reminders()` | 进程内提醒（另有持久化的自然语言提醒调度器） |
+| `play_music(genre)` | 打开舒缓 / 摇滚 / 流行歌单 |
+| `get_weather(city)` | 天气查询（演示数据，可替换为真实 API） |
+
+### 站内搜索支持的站点
+
+`B站(bilibili)` · `YouTube` · `抖音` · `知乎` · `微博` · `小红书` · `豆瓣` · `百度贴吧` · `淘宝` · `京东` · `GitHub` · `Gitee` · `Stack Overflow` · `CSDN` · `掘金` · `PyPI` · `百度` · `Google` · `必应` · `DuckDuckGo` · `维基百科` · `X（推特）` · `今日头条` · `网易云音乐` · `QQ 音乐`
+
+站点名支持中英文与常见别名（`B站` / `哔哩哔哩` / `小破站` / `bilibili.com` 均可），未收录的站点会自动退回全网搜索。
+
+### 对话示例
+
+```text
+你      　帮我在B站搜一下猫猫视频
+角色    　（调用 search_on_site → 浏览器打开 B 站「猫猫视频」搜索结果页）
+        　已经帮你在 B 站打开「猫猫视频」的搜索结果页啦～
+
+你      　去知乎查查怎么学 Python
+角色    　（调用 search_on_site → 知乎搜索页）
+
+你      　帮我打开计算器
+角色    　（调用 open_app → 系统启动计算器）
+
+你      　屏幕上这个报错是什么意思
+角色    　（调用 look_at_screen → 截屏理解后回答）
+
+你      　记住我不吃香菜
+角色    　（调用 remember_fact，重启后依然记得）
+```
+
+### 开启方式
+
+```yaml
+character_config:
+  agent_config:
+    agent_settings:
+      basic_memory_agent:
+        enable_tools: true          # 总开关（默认 False）
+        max_tool_rounds: 3          # 每轮最多几次「调用 → 回填 → 再生成」
+        # tools:                    # 可选白名单，留空 = 启用全部 16 个
+        #   - search_on_site
+        #   - open_app
+        #   - look_at_screen
+```
+
+---
+
+## 🧩 其余陪伴能力
 
 | | |
 |---|---|
-| 🎭 **情感反馈循环** | 对话开始 / 结束 / 出错 / 静默等事件会驱动一个实时的**情绪状态机**，既影响 LLM 的语气，又实时切换 Live2D 表情。 |
+| 🎭 **情感反馈循环** | 对话开始 / 结束 / 出错 / 静默等事件驱动实时**情绪状态机**，既影响 LLM 语气，又实时切换 Live2D 表情。 |
 | 🧠 **长期记忆** | 每个角色独立的事实库，自动抽取*身份 / 偏好 / 待办 / 关系*并召回相关内容注入提示词——**零额外依赖、零 token 成本**。 |
-| ⏰ **自然语言提醒** | 直接说「半小时后提醒我给妈妈打电话」「每周一上午 9 点开周会」——自动解析、调度、持久化，到点用自然语言提醒你。 |
-| 📈 **XP / 等级 / 成就** | 每条消息、每次摸头、完成提醒、专注时长都会结算经验值，升级解锁成就并广播给前端渲染。 |
+| ⏰ **自然语言提醒** | 直接说「半小时后提醒我给妈妈打电话」「每周一上午 9 点开周会」——自动解析、调度、持久化，到点用自然语言提醒。 |
+| 📈 **XP / 等级 / 成就** | 每条消息、每次摸头、完成提醒、专注时长都会结算经验，升级解锁成就并广播给前端渲染。 |
 | 🖥️ **桌面感知** | 读取前台应用、窗口标题与鼠标所在区域（Windows），让角色知道你在写代码、看视频还是摸鱼。 |
 | 💗 **好感度系统** | 六档关系模型（`陌生 → 挚爱`）塑造角色语气——纯规则实现，不是黑盒。 |
 | 🗣️ **主动搭话** | 你安静太久，角色会按自己的节奏主动开口——支持静默时段、冷却时间与不重复的 prompt 池。 |
-| 🧩 **工具调用** | 与厂商无关的 `<tool_call>` 文本协议，内置天气、提醒、音乐、桌面文件读取等工具。 |
+| 🪟 **透明桌宠模式** | 无边框窗口吸附右下角、置顶、鼠标穿透，双击 bat 即用。 |
 
 ## 👀 效果演示
 
@@ -146,9 +245,12 @@ uv run desktop_pet.py --browser "C:\Path\To\msedge.exe"
    (edge/GPT-SoVITS…)   表情 + 动作          持久化              到点触发         → 前端
 ```
 
-核心设计巧思：每个「状态」子系统都往 system prompt 的**独立命名段**里写
-（`set_extra_prompt_section(key, content)`），因此新增子系统永远不会覆盖其它子系统。
-详见 [`DEV_DOC.md` §2.2 N](DEV_DOC.md)。
+两个关键设计：
+
+1. **多段 system prompt**：每个「状态」子系统都往自己的**独立命名段**里写
+   （`set_extra_prompt_section(key, content)`），因此新增子系统永远不会覆盖其它子系统。
+2. **工具调用多轮循环**：模型输出 `<tool_call>` → 执行 → 把 `<tool_result>` 回填 → 模型再生成自然语言确认，
+   最多 `max_tool_rounds` 轮。详见 [`DEV_DOC.md` §2.2 E](DEV_DOC.md)。
 
 ### 目录结构
 
@@ -161,11 +263,19 @@ uv run desktop_pet.py --browser "C:\Path\To\msedge.exe"
 │
 ├── src/lingxi_pet/            # 主包
 │   ├── server.py              # WebSocketServer
-│   ├── routes.py              # FastAPI 路由
+│   ├── routes.py              # FastAPI 路由（含 /pet、/ws/subtitles）
 │   ├── websocket_handler.py   # WS 业务主循环 + 事件广播
-│   ├── conversations/         # 对话编排
-│   ├── agent/                 # Agent + 无状态 LLM 适配层 + 工具
-│   ├── asr/  tts/  vad/       # 可插拔引擎
+│   │
+│   ├── agent/tools/           # 🔧 工具调用系统（本项目自研）
+│   │   ├── protocol.py        #   文本协议：识别 / 解析 / 回填 / 清洗
+│   │   ├── registry.py        #   工具注册表与安全执行
+│   │   ├── builtin.py         #   搜索 / 应用 / 音乐 / 天气 / 提醒
+│   │   ├── desktop.py         #   桌面文件读写
+│   │   ├── vision.py          #   截屏视觉
+│   │   └── memory.py          #   长期记忆读写
+│   │
+│   ├── conversations/         # 对话编排（含主动搭话 proactive.py）
+│   ├── asr/  tts/  vad/       # 可插拔引擎（沿用上游）
 │   │
 │   ├── affinity.py            # 💗 好感度
 │   ├── long_term_memory.py    # 🧠 长期记忆
@@ -186,16 +296,17 @@ uv run desktop_pet.py --browser "C:\Path\To\msedge.exe"
 
 ## 🛠️ 技术栈
 
-| 层次 | 选型 |
-|---|---|
-| **语言** | Python 3.10–3.12 |
-| **Web** | FastAPI · Uvicorn · 原生 WebSocket |
-| **LLM** | OpenAI 兼容 · Claude · Ollama · llama.cpp · Gemini · DeepSeek · … |
-| **ASR** | sherpa-onnx · FunASR · Faster-Whisper · Whisper.cpp · Groq · Azure |
-| **TTS** | Edge TTS · GPT-SoVITS · MeloTTS · CosyVoice · Bark · Fish Audio · Azure |
-| **VAD** | Silero VAD |
-| **形象** | Live2D Cubism 2 / 3（表情 + 身体动作） |
-| **工程化** | uv · ruff · pre-commit · GitHub Actions |
+| 层次 | 选型 | 来源 |
+|---|---|---|
+| **语言** | Python 3.10–3.12 | — |
+| **Web** | FastAPI · Uvicorn · 原生 WebSocket | 上游 + 本项目重写路由/服务层 |
+| **LLM** | OpenAI 兼容 · Claude · Ollama · llama.cpp · Gemini · DeepSeek · … | 上游适配层 |
+| **工具调用** | 自研文本协议 + 注册表（不绑定任何厂商 API） | **本项目新增** |
+| **ASR** | sherpa-onnx · FunASR · Faster-Whisper · Whisper.cpp · Groq · Azure | 上游 |
+| **TTS** | Edge TTS · GPT-SoVITS · MeloTTS · CosyVoice · Bark · Fish Audio · Azure | 上游 |
+| **VAD** | Silero VAD | 上游 |
+| **形象** | Live2D Cubism 2 / 3（表情 + 身体动作） | 上游 |
+| **工程化** | uv · ruff · pre-commit · GitHub Actions | 上游 |
 
 ---
 
@@ -205,6 +316,13 @@ uv run desktop_pet.py --browser "C:\Path\To\msedge.exe"
 
 ```yaml
 character_config:
+  # 🔧 工具调用 —— 让角色能搜索 / 开关应用 / 看屏幕 / 管文件
+  agent_config:
+    agent_settings:
+      basic_memory_agent:
+        enable_tools: true       # 默认 False，需手动开启
+        max_tool_rounds: 3
+
   # 💗 好感度 —— 基于规则的关系档位
   affinity_config:
     enabled: true
@@ -271,8 +389,10 @@ character_config:
 
 ## 🗺️ 后续规划
 
-- [ ] 好感度可视化面板（历史曲线）
+- [ ] 工具扩展：网页正文抓取与摘要（让角色"读到"搜索结果而不只是打开页面）
+- [ ] 站内搜索支持自定义站点（用户在配置里加 URL 模板即可）
 - [ ] 桌面文件工具从「演示」升级为可用的多轮检索
+- [ ] 好感度可视化面板（历史曲线）
 - [ ] 主动搭话引入短期记忆摘要，避免开场重复
 - [ ] 桌面感知跨平台（macOS / Linux）
 - [ ] 长期记忆可选向量库后端
@@ -289,11 +409,14 @@ character_config:
 漏洞报告方式见 [`SECURITY.md`](SECURITY.md)。请勿提交 `conf.yaml`、API Key 或个人数据——
 `.gitignore` 已覆盖常见情况。
 
+> ⚠️ 工具调用会让角色具备**操作本机**的能力（启动应用、读写桌面文件、截屏）。
+> 请只在你信任的角色与提示词下开启 `enable_tools`，并可用 `tools` 白名单收敛权限。
+
 ## 📜 许可证与致谢
 
 - 本项目采用 **MIT 许可证** —— 见 [`LICENSE`](LICENSE)。
-- 本仓库是 [Open-LLM-VTuber](https://github.com/t41372/Open-LLM-VTuber) 的二次开发分支，
-  原作者 [Yi-Ting Chiu](https://github.com/t41372)（MIT）。
+- 语音 / Live2D 底座来自 [Open-LLM-VTuber](https://github.com/t41372/Open-LLM-VTuber)，作者
+  [Yi-Ting Chiu](https://github.com/t41372)（MIT）；陪伴系统与工具调用系统为本项目实现。
 - 内置的 **Live2D 示例模型**由 Live2D Inc. 单独授权，**不适用**本项目的 MIT 许可证 ——
   见 [`LICENSE-Live2D.md`](LICENSE-Live2D.md)。
 

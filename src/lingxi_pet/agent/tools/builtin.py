@@ -338,52 +338,312 @@ def open_app(app_name: str) -> str:
         return f"打开「{app_name}」失败：{e}"
 
 
-def _normalize_to_url(target: str) -> str:
-    """把用户输入归一化成 URL：像网址就直接打开，否则用必应搜索。"""
-    target = target.strip()
-    # 带 scheme 的完整网址（http://xxx、https://xxx）
-    if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", target):
-        return target
-    # 裸域名：无空格且含点（bilibili.com、192.168.1.1:8080/path）
-    if " " not in target and re.match(r"^[\w-]+(\.[\w-]+)+(:\d+)?(/.*)?$", target):
-        return "https://" + target
-    # 其余当作搜索关键词
-    return "https://www.bing.com/search?q=" + quote_plus(target)
+# --------------------------------------------------------------------------
+# 站内搜索：把「在 B 站搜一下某视频」这类请求变成对应网站的搜索结果页
+# --------------------------------------------------------------------------
+# 站点别名 → 内部 key（key 统一小写比较）
+_SITE_ALIASES: dict[str, str] = {
+    # 视频 / 直播
+    "b站": "bilibili",
+    "哔哩哔哩": "bilibili",
+    "哔哩": "bilibili",
+    "bili": "bilibili",
+    "小破站": "bilibili",
+    "youtube.com": "youtube",
+    "油管": "youtube",
+    "yt": "youtube",
+    "抖音": "douyin",
+    # 社区 / 问答
+    "知乎": "zhihu",
+    "微博": "weibo",
+    "小红书": "xiaohongshu",
+    "xhs": "xiaohongshu",
+    "豆瓣": "douban",
+    "贴吧": "tieba",
+    "百度贴吧": "tieba",
+    "头条": "toutiao",
+    "今日头条": "toutiao",
+    "推特": "twitter",
+    "x": "twitter",
+    # 购物
+    "淘宝": "taobao",
+    "京东": "jd",
+    "jd.com": "jd",
+    # 代码 / 技术
+    "码云": "gitee",
+    "gitee.com": "gitee",
+    "掘金": "juejin",
+    "pypi.org": "pypi",
+    # 搜索 / 百科
+    "百度": "baidu",
+    "谷歌": "google",
+    "必应": "bing",
+    "ddg": "duckduckgo",
+    "wiki": "wikipedia",
+    "维基": "wikipedia",
+    "维基百科": "wikipedia",
+    # 音乐
+    "网易云": "netease_music",
+    "网易云音乐": "netease_music",
+    "qq音乐": "qq_music",
+    "qqmusic": "qq_music",
+}
+
+# 站内搜索 URL 模板，{q} 为 URL 编码后的关键词
+_SITE_SEARCH_URLS: dict[str, str] = {
+    "bilibili": "https://search.bilibili.com/all?keyword={q}",
+    "youtube": "https://www.youtube.com/results?search_query={q}",
+    "douyin": "https://www.douyin.com/search/{q}",
+    "zhihu": "https://www.zhihu.com/search?type=content&q={q}",
+    "weibo": "https://s.weibo.com/weibo?q={q}",
+    "xiaohongshu": "https://www.xiaohongshu.com/search_result?keyword={q}",
+    "douban": "https://www.douban.com/search?q={q}",
+    "tieba": "https://tieba.baidu.com/f/search/res?qw={q}",
+    "taobao": "https://s.taobao.com/search?q={q}",
+    "jd": "https://search.jd.com/Search?keyword={q}",
+    "github": "https://github.com/search?q={q}",
+    "gitee": "https://search.gitee.com/?q={q}",
+    "stackoverflow": "https://stackoverflow.com/search?q={q}",
+    "csdn": "https://so.csdn.net/so/search?q={q}",
+    "juejin": "https://juejin.cn/search?query={q}",
+    "pypi": "https://pypi.org/search/?q={q}",
+    "baidu": "https://www.baidu.com/s?wd={q}",
+    "google": "https://www.google.com/search?q={q}",
+    "bing": "https://www.bing.com/search?q={q}",
+    "duckduckgo": "https://duckduckgo.com/?q={q}",
+    "wikipedia": "https://zh.wikipedia.org/w/index.php?search={q}",
+    "twitter": "https://twitter.com/search?q={q}",
+    "toutiao": "https://so.toutiao.com/search?keyword={q}",
+    "netease_music": "https://music.163.com/#/search/m/?s={q}",
+    "qq_music": "https://y.qq.com/n/ryqq/search?w={q}",
+}
+
+# 站点中文显示名（用于给模型/用户的自然语言确认）
+_SITE_DISPLAY: dict[str, str] = {
+    "bilibili": "B站",
+    "youtube": "YouTube",
+    "douyin": "抖音",
+    "zhihu": "知乎",
+    "weibo": "微博",
+    "xiaohongshu": "小红书",
+    "douban": "豆瓣",
+    "tieba": "百度贴吧",
+    "taobao": "淘宝",
+    "jd": "京东",
+    "github": "GitHub",
+    "gitee": "Gitee",
+    "stackoverflow": "Stack Overflow",
+    "csdn": "CSDN",
+    "juejin": "掘金",
+    "pypi": "PyPI",
+    "baidu": "百度",
+    "google": "Google",
+    "bing": "必应",
+    "duckduckgo": "DuckDuckGo",
+    "wikipedia": "维基百科",
+    "twitter": "X（推特）",
+    "toutiao": "今日头条",
+    "netease_music": "网易云音乐",
+    "qq_music": "QQ 音乐",
+}
+
+# 「在 <站点> 里搜 <关键词>」的自然语言识别
+_SITE_SEARCH_TEXT_RE = re.compile(
+    r"(?:在|去|到|用|打开)?\s*([^\s，,。；;:：]{1,24}?)\s*(?:里|上|中|上面|里面)?\s*"
+    r"(?:搜索|搜一下|搜下|搜一搜|搜搜|搜|查找|查一下|查查|查询|找一下)\s*[：:，,]?\s*(.+)"
+)
+
+# 站点名尾巴上常见的赘词，归一化时去掉
+_SITE_NAME_SUFFIXES = ("网站", "官网", "网", "里", "上", "中")
+# 域名后缀（bilibili.com → bilibili）
+_DOMAIN_SUFFIX_RE = re.compile(
+    r"\.(?:com|cn|net|org|tv|io|co|me|cc|xyz)(?:\..+)?$", re.IGNORECASE
+)
+# 宽松匹配用的别名列表：按长度倒序，且排除单字符（如 'x'）避免误判
+_LOOSE_SITE_ALIASES = tuple(
+    sorted((a for a in _SITE_ALIASES if len(a) > 1), key=len, reverse=True)
+)
 
 
-def open_website(target: str) -> str:
-    """用 Edge 浏览器打开网址，或用 Edge 搜索关键词。
+def _resolve_site(site: str) -> "str | None":
+    """把站点名（中英文、别名、带赘词/前导语）归一化成内部 key。
 
-    :param target: 网址（如 'bilibili.com'）或要搜索的内容（如 '今天杭州天气'）。
+    宽容处理这些写法：
+    * ``知乎网`` / ``B站上``  → 去掉尾巴赘词；
+    * ``bilibili.com``        → 去掉域名后缀；
+    * ``帮我在B站``           → 以别名结尾也算命中（自然语言切分的常见结果）。
     """
-    target = (target or "").strip()
-    if not target:
-        return "错误：请告诉我要打开的网址或要搜索的内容。"
+    if not site:
+        return None
+    key = site.strip().lower()
+    key = key.lstrip("@").strip("：:，,。.、 \"'")
+    if not key:
+        return None
 
-    url = _normalize_to_url(target)
+    candidates = [key]
 
-    # 优先用 Edge（App Paths 里注册了 msedge.exe）
+    # 去掉域名后缀（bilibili.com → bilibili）
+    without_domain = _DOMAIN_SUFFIX_RE.sub("", key)
+    if without_domain and without_domain != key:
+        candidates.append(without_domain)
+
+    # 去掉尾巴上的赘词（知乎网 → 知乎、B站上 → B站）
+    for base in list(candidates):
+        for suffix in _SITE_NAME_SUFFIXES:
+            if base.endswith(suffix) and len(base) > len(suffix):
+                candidates.append(base[: -len(suffix)])
+                break
+
+    # 1) 精确匹配
+    for candidate in candidates:
+        if candidate in _SITE_SEARCH_URLS:
+            return candidate
+        if candidate in _SITE_ALIASES:
+            return _SITE_ALIASES[candidate]
+
+    # 2) 宽松匹配：候选串以某个别名结尾（兼容「帮我在B站」这种带前导语的情况）
+    for candidate in candidates:
+        for alias in _LOOSE_SITE_ALIASES:
+            if candidate.endswith(alias):
+                return _SITE_ALIASES[alias]
+
+    return None
+
+
+def _build_site_search_url(site: str, keyword: str) -> "tuple[str, str] | None":
+    """构造站内搜索 URL，返回 (站点 key, URL)；站点不认识或关键词为空则返回 None。"""
+    key = _resolve_site(site)
+    keyword = (keyword or "").strip()
+    if key is None or not keyword:
+        return None
+    return key, _SITE_SEARCH_URLS[key].format(q=quote_plus(keyword))
+
+
+def _parse_site_search_text(text: str) -> "tuple[str, str] | None":
+    """从自然语言里识别「在 B 站搜索某视频」这类表达。
+
+    只有站点名能在别名表里解析成功时才认定，避免把「帮我搜索一下天气」
+    里的普通词误判成站点。
+    """
+    match = _SITE_SEARCH_TEXT_RE.search(text)
+    if not match:
+        return None
+    key = _resolve_site(match.group(1))
+    if key is None:
+        return None
+    keyword = match.group(2).strip().strip("的了吗吧。！!？?")
+    if not keyword:
+        return None
+    return key, keyword
+
+
+def _find_edge() -> "str | None":
+    """定位 Edge 可执行文件（Windows 上优先走 App Paths 注册表）。"""
     edge = None
     if platform.system() == "Windows":
         edge = _find_via_app_paths("msedge.exe")
-    if not edge:
-        edge = shutil.which("msedge") or shutil.which("msedge.exe")
+    return edge or shutil.which("msedge") or shutil.which("msedge.exe")
 
+
+def _open_url(url: str) -> "str | None":
+    """用浏览器打开 URL；成功返回 None，失败返回错误说明。
+
+    优先 Edge（Popen 不等待，浏览器独立运行、不阻塞服务），找不到就退回系统默认浏览器。
+    """
     try:
+        edge = _find_edge()
         if edge:
-            # Popen 不等待：浏览器进程独立运行，不阻塞服务
             subprocess.Popen([edge, "--new-window", url])
-            return f"成功：已经用 Edge 打开了 {url}。"
-        # 找不到 Edge，退回系统默认浏览器
+            return None
         if platform.system() == "Windows":
             os.startfile(url)  # type: ignore[attr-defined]
         elif platform.system() == "Darwin":
             subprocess.run(["open", url], check=False)
         else:
             subprocess.run(["xdg-open", url], check=False)
-        return f"成功：已经用默认浏览器打开了 {url}。"
+        return None
     except Exception as e:  # noqa: BLE001
-        return f"失败：打开 {url} 时出错：{e}。请自然地告诉用户打开失败，不要复述本条消息。"
+        return str(e)
+
+
+def _normalize_target(target: str) -> "tuple[str, str | None]":
+    """把用户输入归一化成 (URL, 站内搜索的站点显示名)。
+
+    判定顺序：
+    1. 带 scheme 的完整网址 → 直接打开；
+    2. 裸域名（bilibili.com）→ 补 https 打开；
+    3. 「在 B 站搜索某视频」这类表达 → 对应网站的搜索结果页；
+    4. 其余当关键词 → 必应搜索。
+    """
+    target = target.strip()
+    # 1) 带 scheme 的完整网址（http://xxx、https://xxx）
+    if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", target):
+        return target, None
+    # 2) 裸域名：无空格且含点（bilibili.com、192.168.1.1:8080/path）
+    if " " not in target and re.match(r"^[\w-]+(\.[\w-]+)+(:\d+)?(/.*)?$", target):
+        return "https://" + target, None
+    # 3) 站内搜索的自然语言表达
+    site_search = _parse_site_search_text(target)
+    if site_search:
+        key, keyword = site_search
+        return _SITE_SEARCH_URLS[key].format(q=quote_plus(keyword)), _SITE_DISPLAY[key]
+    # 4) 其余当作搜索关键词
+    return "https://www.bing.com/search?q=" + quote_plus(target), None
+
+
+def open_website(target: str) -> str:
+    """用浏览器打开网址、做站内搜索，或用搜索引擎搜索关键词。
+
+    :param target: 网址（如 'bilibili.com'）、站内搜索表达（如 '在B站搜索猫视频'）
+        或要搜索的内容（如 '今天杭州天气'）。
+    """
+    target = (target or "").strip()
+    if not target:
+        return "错误：请告诉我要打开的网址或要搜索的内容。"
+
+    url, site_display = _normalize_target(target)
+
+    error = _open_url(url)
+    if error:
+        return (
+            f"失败：打开 {url} 时出错：{error}。"
+            "请自然地告诉用户打开失败，不要复述本条消息。"
+        )
+    if site_display:
+        return f"成功：已经在{site_display}里搜索并打开了结果页。"
+    return f"成功：已经用浏览器打开了 {url}。"
+
+
+def search_on_site(site: str, keyword: str) -> str:
+    """在指定网站的站内搜索里查询关键词，并用浏览器打开搜索结果页。
+
+    :param site: 网站名，例如 'bilibili'（B站）、'知乎'、'youtube'、'淘宝'、'github'。
+    :param keyword: 要搜索的关键词，例如 '猫猫视频'。
+    """
+    keyword = (keyword or "").strip()
+    site = (site or "").strip()
+    if not keyword:
+        return "错误：请告诉我要搜索的关键词。"
+
+    built = _build_site_search_url(site, keyword)
+    if built is None:
+        # 站点不认识：退回全网搜索，保证「至少能搜到」
+        url = "https://www.bing.com/search?q=" + quote_plus(
+            f"{site} {keyword}".strip()
+        )
+        error = _open_url(url)
+        if error:
+            return f"失败：搜索时出错：{error}。"
+        return (
+            f"提示：没有内置「{site}」的站内搜索，已改用全网搜索打开结果页。"
+            "请自然地告诉用户已经帮他搜了，不要复述本条消息。"
+        )
+
+    key, url = built
+    error = _open_url(url)
+    if error:
+        return f"失败：在{_SITE_DISPLAY[key]}搜索时出错：{error}。"
+    return f"成功：已经在{_SITE_DISPLAY[key]}里搜索「{keyword}」，结果页已打开。"
 
 
 # --------------------------------------------------------------------------
@@ -447,10 +707,12 @@ BUILTIN_TOOLS: list[Tool] = [
     Tool(
         name="open_website",
         description=(
-            "用 Edge 浏览器打开网址或搜索内容。"
-            "当用户要求'打开某个网站/网址'、'用浏览器搜一下…'、'查一下…'时使用。"
-            "target 传网址（如 bilibili.com）或搜索关键词（如 今天杭州天气），"
-            "工具会自动判断是网址还是搜索词。"
+            "用浏览器打开网址，或做一次搜索。"
+            "当用户要求'打开某个网站/网址'、'搜一下…'、'查一下…'时使用。"
+            "target 可以传网址（如 bilibili.com）、"
+            "站内搜索的长句（如 在B站搜索猫猫视频），"
+            "或搜索关键词（如 今天杭州天气）——工具会自动判断意图。"
+            "如果用户明确指定了要搜的网站，优先用 search_on_site。"
             "调用后只需用一句自然的话向用户确认，不要复述工具返回的原文或完整 URL。"
         ),
         parameters={
@@ -458,12 +720,44 @@ BUILTIN_TOOLS: list[Tool] = [
             "properties": {
                 "target": {
                     "type": "string",
-                    "description": "要打开的网址或要搜索的关键词。",
+                    "description": (
+                        "要打开的网址、要搜索的关键词，或'在XX里搜YY'这样的表达。"
+                    ),
                 }
             },
             "required": ["target"],
         },
         func=open_website,
+    ),
+    Tool(
+        name="search_on_site",
+        description=(
+            "在指定网站的站内搜索里搜关键词，并打开搜索结果页。"
+            "当用户说'在B站搜一下某视频'、'去知乎查查…'、'淘宝搜一下…'、"
+            "'YouTube 上搜…'时使用（用户指明了网站就用这个工具）。"
+            "site 传网站名，keyword 传搜索词；"
+            "内置站点：bilibili(B站)、youtube、douyin(抖音)、zhihu(知乎)、weibo(微博)、"
+            "xiaohongshu(小红书)、douban(豆瓣)、tieba(贴吧)、taobao(淘宝)、jd(京东)、"
+            "github、gitee、stackoverflow、csdn、juejin(掘金)、pypi、baidu(百度)、"
+            "google、bing(必应)、duckduckgo、wikipedia(维基百科)、twitter(X)、"
+            "toutiao(头条)、netease_music(网易云音乐)、qq_music(QQ音乐)。"
+            "调用后只需用一句自然的话向用户确认，不要复述工具返回的原文或完整 URL。"
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "site": {
+                    "type": "string",
+                    "description": "网站名，例如 bilibili、知乎、taobao、github。",
+                },
+                "keyword": {
+                    "type": "string",
+                    "description": "要搜索的关键词，例如 猫猫视频、杭州天气。",
+                },
+            },
+            "required": ["site", "keyword"],
+        },
+        func=search_on_site,
     ),
     Tool(
         name="open_app",

@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **In-site search** — new `search_on_site(site, keyword)` tool, plus natural-language parsing in
+  `open_website`: asking *"search Bilibili for cat videos"* now opens the site's own search results
+  page. 25 built-in sites (Bilibili / YouTube / Zhihu / Weibo / Xiaohongshu / Taobao / GitHub /
+  Stack Overflow / …) with Chinese + English aliases, domain forms and a web-search fallback for
+  unknown sites (`src/lingxi_pet/agent/tools/builtin.py`).
+- **Anti-hallucination prompt rule** — search / open / inspect requests must actually call a tool;
+  the model may no longer claim *"already searched that for you"* without executing one.
+- README rewritten (EN / CN, plus concise JP / KR) to document this project's own features —
+  tool calling, companionship systems — instead of restating the upstream project.
+
+### Fixed
+
+- **Tool calls were silently dropped when the model prefixed text** before `<tool_call>` (e.g.
+  *"Sure, opening that for you now.<tool_call>…"*). The pipeline judged it a plain reply and never
+  executed the tool — which made `open_app` / `open_website` look broken. The stream filter now
+  switches to tool mode mid-text, and the chat loop keys off successful parsing rather than the
+  filter's mode judgement alone.
+- **Non-standard tool-call closing tags** (e.g. DeepSeek's DSML special tokens) made parsing fail
+  *and* leaked the raw protocol text into TTS. Parsing now extracts the first complete JSON object
+  after the opening tag, and `strip_tool_blocks` / `ToolTagScrubber` strip non-standard closing
+  tags as well.
+- Refreshed stale tool lists in `config_templates/conf.*.yaml` and `DEV_DOC.md` §2.2 E; removed the
+  dead `use_mcpp` / `mcp_enabled_servers` keys (the fork's MCP code is gone) and corrected the
+  whitelist key name to `tools`.
+
 ### Planned
 
 - Affinity visualization panel (history curve)

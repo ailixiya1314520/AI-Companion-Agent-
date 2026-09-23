@@ -280,19 +280,45 @@ Open-LLM-VTuber/
 - `ToolRegistry.execute` 永远不抛异常（异常返回 `[error] ...`）
 - 阻塞 IO 自动放进 `run_in_executor`
 
-**内置工具**：
+**容错设计（重要，2026-09 修复）**：模型并不总是「只输出工具调用」，因此链路做了两层兜底，
+避免出现「嘴上答应、实际没做」或「把协议原文念给用户」：
+
+1. **允许前缀文字**：`ToolCallStreamFilter` 在 TEXT 模式下一旦发现 `<tool_call>` 开标签，
+   立即切换到 TOOL 模式；`_chat_function_factory` 也以「能否 `extract_tool_calls` 解析出调用」
+   为判据，而不是只看流过滤器的模式判定。模型先说「好的，我这就帮你打开」再调用工具同样会执行。
+2. **允许异常闭合标签**：部分模型（如 DeepSeek）会输出非标准闭合标签或干脆不闭合。
+   解析统一改为「从开标签之后提取第一个完整 JSON 对象」，`strip_tool_blocks` / `ToolTagScrubber`
+   也会连同异常闭合标签一起剥离，绝不把标签原文交给 TTS。
+3. **反幻觉约束**：提示词规则第 6 条要求「搜索 / 打开 / 查看」类请求必须先调用工具，
+   禁止未调用就声称「已经帮你搜好了」。
+
+**内置工具（16 个）**：
 | 工具 | 说明 | 文件 |
 | --- | --- | --- |
-| `get_weather(city)` | 天气查询（演示数据） | `builtin.py` |
-| `set_reminder(text)` / `list_reminders()` | 提醒事项（进程内） | `builtin.py` |
+| `open_app(app_name)` | 启动本机应用（开始菜单快捷方式 → App Paths 注册表 → 常见安装目录 → PATH） | `builtin.py` |
+| `open_website(target)` | 打开网址；识别「在B站搜索某视频」长句；否则退回必应搜索 | `builtin.py` |
+| `search_on_site(site, keyword)` | **站内搜索**：25 个内置站点的搜索 URL 模板（B站 / 知乎 / 淘宝 / GitHub…），未收录站点退回全网搜索 | `builtin.py` |
 | `play_music(genre)` | 打开网易云歌单 | `builtin.py` |
-| `list_desktop_files()` | 列出桌面文件 | `desktop.py` |
-| `find_latest_file(ext?)` | 找桌面上最新文件 | `desktop.py` |
-| `read_desktop_text_file(name)` | 读桌面文本文件 | `desktop.py` |
-| `open_desktop_file(name)` | 用默认程序打开 | `desktop.py` |
-| `get_desktop_dir()` / `get_desktop_info()` | 桌面目录探测（兼容中文 Windows / OneDrive 重定向） | `desktop.py` |
+| `get_weather(city)` | 天气查询（演示数据） | `builtin.py` |
+| `set_reminder(text)` / `list_reminders()` | 提醒事项（进程内；持久化调度见 `reminder_scheduler.py`） | `builtin.py` |
+| `get_desktop_info()` | 桌面路径 + 顶层条目数（兼容中文 Windows / OneDrive 重定向） | `desktop.py` |
+| `list_desktop_files(keyword, file_type, limit, subfolder)` | 按关键词 / 类型列桌面文件，按修改时间倒序 | `desktop.py` |
+| `find_latest_file(keyword, file_type)` | 找桌面上最近修改的文件 | `desktop.py` |
+| `read_desktop_text_file(file_name, max_chars)` | 读桌面文本文件 | `desktop.py` |
+| `open_desktop_file(file_name)` | 用默认程序打开 | `desktop.py` |
+| `look_at_screen(question)` | 截屏 → 视觉模型 → 文字描述 | `vision.py` |
+| `remember_fact(text, category)` | 写入长期记忆 | `memory.py` |
+| `recall_memory(query, top_k)` | 检索长期记忆 | `memory.py` |
+| `forget_memory(keyword)` | 删除记忆条目 | `memory.py` |
 
-启用方法：在 `conf.yaml` 的 `agent_config` 下设置 `basic_memory_agent.enable_tools: true`，可选白名单 `basic_memory_agent.enabled_tools`。
+站点别名归一化在 `_resolve_site()`：支持中英文别名、域名（`bilibili.com`）、尾巴赘词（`知乎网`）
+以及带前导语的自然语言切分结果（`帮我在B站`）。
+
+启用方法：在 `conf.yaml` 的 `agent_config` 下设置 `basic_memory_agent.enable_tools: true`，
+可选白名单为 `basic_memory_agent.tools`（注意键名是 `tools`）。
+
+> `use_mcpp` / `mcp_enabled_servers` 是上游遗留字段，本 fork 的 MCP 代码已删除，
+> 工具能力完全由上述自研系统提供，这两个键不再有任何作用。
 
 #### F. 字幕 / 指令广播通道 — `src/lingxi_pet/routes.py`
 

@@ -66,19 +66,23 @@ character_config:
         # 句子分割方法："regex" 或 "pysbd"
         segment_method: "pysbd"
 
-        # ===== 工具调用（让 AI 能查看桌面、查天气、设置提醒等） =====
-        # 开启后，AI 会在需要时调用工具，例如"帮我看看桌面上有什么文件"。
+        # ===== 工具调用（让 AI 真的能操作你的电脑） =====
+        # 开启后，AI 可以在需要时调用工具，例如"帮我在B站搜一下猫猫视频"、
+        # "帮我打开计算器"、"看看我屏幕上这个报错"。
         enable_tools: False
         # 每轮对话最多允许的工具调用轮数
         max_tool_rounds: 3
-        # 工具白名单，留空 / 不写则启用全部内置工具。可选值：
-        #   get_desktop_info, list_desktop_files, find_latest_file,
-        #   read_desktop_text_file, open_desktop_file,
-        #   get_weather, set_reminder, list_reminders, play_music
+        # 工具白名单，留空 / 不写则启用全部 16 个内置工具。可选值：
+        #   操作类: open_app, open_website, search_on_site, play_music,
+        #           get_weather, set_reminder, list_reminders
+        #   桌面类: get_desktop_info, list_desktop_files, find_latest_file,
+        #           read_desktop_text_file, open_desktop_file
+        #   屏幕类: look_at_screen
+        #   记忆类: remember_fact, recall_memory, forget_memory
         # tools:
-        #   - list_desktop_files
-        #   - find_latest_file
-        #   - read_desktop_text_file
+        #   - search_on_site
+        #   - open_app
+        #   - look_at_screen
 
       mem0_agent:
         vector_store:
