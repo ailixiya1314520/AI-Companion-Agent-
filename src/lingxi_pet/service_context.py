@@ -250,11 +250,13 @@ class ServiceContext:
         self.send_text = send_text
         self.client_uid = client_uid
 
-        # Initialize session-specific MCP components
-        await self._init_mcp_components(
-            self.character_config.agent_config.agent_settings.basic_memory_agent.use_mcpp,
-            self.character_config.agent_config.agent_settings.basic_memory_agent.mcp_enabled_servers,
-        )
+        # 重置会话级 MCP 组件（旧 MCP 管线已废弃，仅保留字段兼容）
+        self.mcp_server_registery = None
+        self.tool_manager = None
+        self.mcp_client = None
+        self.tool_executor = None
+        self.json_detector = None
+        self.mcp_prompt = ""
 
         logger.debug(f"Loaded service context with cache: {character_config}")
 
@@ -289,24 +291,9 @@ class ServiceContext:
         # init vad from character config
         self.init_vad(config.character_config.vad_config)
 
-        # Initialize shared ToolAdapter if it doesn't exist yet
-        if (
-            not self.tool_adapter
-            and config.character_config.agent_config.agent_settings.basic_memory_agent.use_mcpp
-        ):
-            if not self.mcp_server_registery:
-                logger.info(
-                    "Initializing shared ServerRegistry within load_from_config."
-                )
-                self.mcp_server_registery = ServerRegistry()
-            logger.info("Initializing shared ToolAdapter within load_from_config.")
-            self.tool_adapter = ToolAdapter(server_registery=self.mcp_server_registery)
-
-        # Initialize MCP Components before initializing Agent
-        await self._init_mcp_components(
-            config.character_config.agent_config.agent_settings.basic_memory_agent.use_mcpp,
-            config.character_config.agent_config.agent_settings.basic_memory_agent.mcp_enabled_servers,
-        )
+        # 工具系统说明：工具注册表（ToolRegistry）由 AgentFactory 按
+        # agent_settings.basic_memory_agent.enable_tools 构建，
+        # 旧的 MCP 共享管线（ToolAdapter / ServerRegistry）已废弃，不再初始化。
 
         # init agent from character config
         await self.init_agent(

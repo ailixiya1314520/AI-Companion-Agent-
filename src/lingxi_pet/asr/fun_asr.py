@@ -1,6 +1,7 @@
 import io
 import os
 import re
+from typing import Optional
 
 import numpy as np
 import soundfile as sf

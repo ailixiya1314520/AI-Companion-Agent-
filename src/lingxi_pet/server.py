@@ -52,7 +52,10 @@ class WebSocketServer:
         )
 
         default_context_cache = ServiceContext()
-        default_context_cache.load_from_config(config)
+        # load_from_config 是 async 函数，必须真正 await 执行；
+        # 此前同步调用导致协程从未运行，config/character_config 全为 None，
+        # 进而 WebSocket 连接失败、Live2D 模型无法加载。
+        asyncio.run(default_context_cache.load_from_config(config))
 
         # 登记进程级默认上下文：工具（看屏幕等）与接口需要拿到当前角色配置
         set_default_context(default_context_cache)

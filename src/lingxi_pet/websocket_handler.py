@@ -397,6 +397,21 @@ class WebSocketHandler:
             await self._cleanup_failed_connection(client_uid)
             raise
 
+    async def _cleanup_failed_connection(self, client_uid: str) -> None:
+        """连接初始化失败时的兜底清理，防止残留半初始化状态。"""
+        try:
+            self.secondary_clients.discard(client_uid)
+            self.client_connections.pop(client_uid, None)
+            self.client_contexts.pop(client_uid, None)
+            self.received_data_buffers.pop(client_uid, None)
+            self.chat_group_manager.client_group_map.pop(client_uid, None)
+            self._last_proactive_touch.pop(client_uid, None)
+            task = self.current_conversation_tasks.pop(client_uid, None)
+            if task is not None and not task.done():
+                task.cancel()
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"cleanup of failed connection {client_uid} error: {e}")
+
     async def _store_client_data(
         self,
         websocket: WebSocket,
@@ -516,7 +531,7 @@ class WebSocketHandler:
     async def _init_service_context(self) -> ServiceContext:
         """Initialize service context for a new session by cloning the default context"""
         session_service_context = ServiceContext()
-        session_service_context.load_cache(
+        await session_service_context.load_cache(
             config=self.default_context_cache.config.model_copy(deep=True),
             system_config=self.default_context_cache.system_config.model_copy(
                 deep=True
