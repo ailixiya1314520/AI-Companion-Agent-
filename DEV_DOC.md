@@ -21,7 +21,7 @@
 | **Bug 修复** | (1) affinity 注入会清空其他模块 prompt 段；(2) `from typing import Any` 缺失导致 websocket_handler 编译失败；(3) 持久化目录落到临时 cwd 污染环境；(4) `/asr` WAV header 硬编码 44 字节丢失 fmt 扩展块；(5) `reminder_scheduler` / `desktop_awareness` 写好了但 `run_server.py` 没启动 |
 | **REST API** | 新增 5 个调试接口：`/api/pet-mood`、`/api/xp`、`/api/reminders` (GET/POST)、`/api/reminders/{id}` (DELETE)、`/api/desktop` |
 | **WS 协议** | `/client-ws` 新增两类服务器推送：`pet-mood`、`xp-event`；前端可发 `pet-event`（`tap_pet` / `focus_minutes`） |
-| **仓库规范** | 作品集级开源改造：双语 README、CHANGELOG / CONTRIBUTING / SECURITY、`.editorconfig` / `.dockerignore`、`.github` Issue/PR 模板与 CI workflow、`.gitignore` 分层重写 |
+| **仓库规范** | 作品集级开源改造：双语 README、`.editorconfig` / `.dockerignore`、`.github` Issue/PR 模板与 CI workflow、`.gitignore` 分层重写 |
 | **代码规范** | `ruff format` 全量格式化（119 文件）；修复 7 处 lint 问题（`WebSocketServer` 前向引用、5 处遗留未使用导入、1 处未使用变量）；`run_server.py` 清理指向已删除文件的过期注释 |
 
 详见 §1.1 开源仓库规范、§2.2 J~N、§3.8 Bug 修复清单、§3.9 本次新增功能模块清单、§3.10 作品集规范化。
@@ -75,11 +75,8 @@ Open-LLM-VTuber/
 ├── config_templates/                     # 默认 conf.yaml 模板（conf.default.yaml / conf.ZH.default.yaml）
 ├── doc/                                  # 文档 YAML
 │
-├── README.md / README.CN.md              # 作品集首页（英文 / 中文）
+├── README.md / README.CN.md              # 项目首页（英文 / 中文）
 ├── DEV_DOC.md                            # 开发文档（本文件）
-├── CHANGELOG.md                          # 变更日志（Keep a Changelog）
-├── CONTRIBUTING.md                       # 贡献指南
-├── SECURITY.md                           # 安全政策
 ├── LICENSE / LICENSE-Live2D.md           # MIT 许可证 / Live2D 素材声明
 ├── .gitignore / .gitattributes           # 版本控制规范
 ├── .editorconfig                         # 编辑器统一规范
@@ -173,11 +170,8 @@ Open-LLM-VTuber/
 
 | 类别 | 文件 | 说明 |
 | --- | --- | --- |
-| 首页 | `README.md` / `README.CN.md` | 双语作品集首页：Hero + 徽章 + 差异化亮点 + 架构流水线图 + 快速开始 + 技术栈 + API + 路线图 |
+| 首页 | `README.md` / `README.CN.md` | 双语项目首页：Hero + 徽章 + 差异化亮点 + 架构流水线图 + 快速开始 + 技术栈 + API + 路线图 |
 | 开发文档 | `DEV_DOC.md` | 本文件，记录目录结构 / 功能清单 / 与上游差异 / 注意事项 |
-| 变更日志 | `CHANGELOG.md` | 遵循 [Keep a Changelog](https://keepachangelog.com/) + SemVer |
-| 贡献指南 | `CONTRIBUTING.md` | 环境搭建、代码规范、**架构硬约束**、提交流程 |
-| 安全政策 | `SECURITY.md` | 漏洞私密上报渠道 + 本地能力/网络暴露的安全提示 |
 | 许可证 | `LICENSE` / `LICENSE-Live2D.md` | MIT；Live2D 示例模型单独声明 |
 | 版本控制 | `.gitignore` / `.gitattributes` | 分层忽略（第三方运行时 / 个人素材 / 状态数据 / 打包产物）；统一 LF、二进制标记、Linguist 优化 |
 | 编辑器 | `.editorconfig` | 统一缩进 / 换行 / 字符集 |

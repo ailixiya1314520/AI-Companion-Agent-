@@ -85,10 +85,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/half-baked/AI-Companion-Agent"
-Repository = "https://github.com/half-baked/AI-Companion-Agent"
-Issues = "https://github.com/half-baked/AI-Companion-Agent/issues"
-Changelog = "https://github.com/half-baked/AI-Companion-Agent/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/ailixiya1314520/AI-Companion-Agent-"
+Repository = "https://github.com/ailixiya1314520/AI-Companion-Agent-"
+Issues = "https://github.com/ailixiya1314520/AI-Companion-Agent-/issues"
 Upstream = "https://github.com/t41372/Open-LLM-VTuber"
 
 # -----------------------------------------------------------------------------
@@ -112,7 +111,7 @@ exclude = [
 
 [tool.ruff.lint]
 # 务实起点：正确性规则（pycodestyle 错误 + pyflakes）+ 导入排序。
-# 更严格的规则（UP / B / …）可在后续增量启用 —— 见 CONTRIBUTING.md。
+# 更严格的规则（UP / B / …）可在后续增量启用。
 select = ["E4", "E7", "E9", "F", "I", "W6"]
 
 [tool.ruff.lint.per-file-ignores]

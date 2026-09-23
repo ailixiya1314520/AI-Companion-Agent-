@@ -1,5 +1,4 @@
 <div align="center">
-  <img src="./assets/banner.cn.jpg" alt="AI Companion Agent" width="100%" />
 
   <h1>AI Companion Agent · 灵犀桌宠</h1>
 
@@ -15,13 +14,12 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3DA639?logo=opensourceinitiative&logoColor=white" alt="License: MIT"></a>
     <img src="https://img.shields.io/badge/Tools-16%20built--in-8A2BE2" alt="Built-in tools">
     <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/Code%20style-ruff-261230?logo=ruff&logoColor=white" alt="Ruff"></a>
-    <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen" alt="PRs Welcome"></a>
+    <img src="https://img.shields.io/badge/PRs-welcome-brightgreen" alt="PRs Welcome">
   </p>
 
   <p>
-    <b>简体中文</b> · <a href="README.md">English</a> · <a href="README.JP.md">日本語</a> · <a href="README.KR.md">한국어</a> ·
-    <a href="DEV_DOC.md">开发文档</a> ·
-    <a href="CHANGELOG.md">更新日志</a>
+    <b>简体中文</b> · <a href="README.md">English</a> ·
+    <a href="DEV_DOC.md">开发文档</a>
   </p>
 </div>
 
@@ -401,13 +399,11 @@ character_config:
 
 ## 🤝 参与贡献
 
-欢迎贡献！请先阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
-简单来说：执行 `uv sync --extra dev`，保持 `ruff` 检查通过，并用模板提 PR。
+欢迎贡献！简单来说：执行 `uv sync --extra dev`，保持 `ruff` 检查通过，PR 里说清楚改动即可。
 
-## 🔒 安全
+## 🔒 安全提示
 
-漏洞报告方式见 [`SECURITY.md`](SECURITY.md)。请勿提交 `conf.yaml`、API Key 或个人数据——
-`.gitignore` 已覆盖常见情况。
+请勿提交 `conf.yaml`、API Key 或个人数据——`.gitignore` 已覆盖常见情况。
 
 > ⚠️ 工具调用会让角色具备**操作本机**的能力（启动应用、读写桌面文件、截屏）。
 > 请只在你信任的角色与提示词下开启 `enable_tools`，并可用 `tools` 白名单收敛权限。

@@ -1,7 +1,6 @@
 <div align="center">
-  <img src="./assets/banner.jpg" alt="AI Companion Agent" width="100%" />
 
-  <h1>AI Companion Agent</h1>
+  <h1>AI Companion Agent · 灵犀桌宠</h1>
 
   <p>
     <strong>A desktop companion that listens, remembers, feels — and actually operates your computer.</strong><br/>
@@ -16,13 +15,12 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-3DA639?logo=opensourceinitiative&logoColor=white" alt="License: MIT"></a>
     <img src="https://img.shields.io/badge/Tools-16%20built--in-8A2BE2" alt="Built-in tools">
     <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/Code%20style-ruff-261230?logo=ruff&logoColor=white" alt="Ruff"></a>
-    <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen" alt="PRs Welcome"></a>
+    <img src="https://img.shields.io/badge/PRs-welcome-brightgreen" alt="PRs Welcome">
   </p>
 
   <p>
-    <b>English</b> · <a href="README.CN.md">简体中文</a> · <a href="README.JP.md">日本語</a> · <a href="README.KR.md">한국어</a> ·
-    <a href="DEV_DOC.md">Developer Docs</a> ·
-    <a href="CHANGELOG.md">Changelog</a>
+    <b>English</b> · <a href="README.CN.md">简体中文</a> ·
+    <a href="DEV_DOC.md">Developer Docs</a>
   </p>
 </div>
 
@@ -417,13 +415,13 @@ Full schema lives in `src/lingxi_pet/config_manager/`.
 
 ## 🤝 Contributing
 
-Contributions are welcome! Please read [`CONTRIBUTING.md`](CONTRIBUTING.md) first.
-In short: run `uv sync --extra dev`, keep `ruff` clean, and open a PR using the template.
+Contributions are welcome! In short: run `uv sync --extra dev`, keep `ruff` clean,
+and describe your change clearly in the PR.
 
-## 🔒 Security
+## 🔒 Security notes
 
-Please see [`SECURITY.md`](SECURITY.md) for how to report vulnerabilities. Never commit
-`conf.yaml`, API keys or personal data — `.gitignore` already covers the common cases.
+Never commit `conf.yaml`, API keys or personal data — `.gitignore` already covers
+the common cases.
 
 > ⚠️ Tool calling gives the character the ability to **act on your machine** (launch apps, read/write
 > desktop files, take screenshots). Only enable `enable_tools` with characters and prompts you trust,
