@@ -1,4 +1,4 @@
-from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional
+from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, Union
 
 from loguru import logger
 

@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from .character import CharacterConfig
 from .i18n import Description, I18nMixin
+from .live import LiveConfig
 from .system import SystemConfig
 
 

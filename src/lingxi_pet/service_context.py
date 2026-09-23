@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from typing import Optional
+from typing import Callable, Dict, Optional
 
 from fastapi import WebSocket
 from loguru import logger
@@ -25,6 +25,8 @@ from .config_manager import (
     validate_config,
 )
 from .live2d_model import Live2dModel
+from .mcpp.server_registry import ServerRegistry
+from .mcpp.tool_adapter import ToolAdapter
 from .translate.translate_factory import TranslateFactory
 from .translate.translate_interface import TranslateInterface
 from .tts.tts_factory import TTSFactory

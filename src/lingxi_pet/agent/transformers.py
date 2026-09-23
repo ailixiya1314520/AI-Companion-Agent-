@@ -1,5 +1,5 @@
 from functools import wraps
-from typing import AsyncIterator, Callable, List, Tuple
+from typing import AsyncIterator, Callable, List, Tuple, Union
 
 from loguru import logger
 

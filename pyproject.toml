@@ -38,6 +38,8 @@ dependencies = [
     "edge-tts>=7.0.0",
     "elevenlabs>=1.0.0",
     "fastapi[standard]>=0.115.8",
+    # 锁定 starlette <0.42：mcp 新版会带入 starlette 1.x，与 fastapi 0.115 不兼容
+    "starlette>=0.41,<0.42",
     "groq>=0.13.0",
     "httpx>=0.28.1",
     "langdetect>=1.0.9",
