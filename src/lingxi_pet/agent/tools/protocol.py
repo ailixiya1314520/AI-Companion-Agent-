@@ -106,16 +106,18 @@ class ToolCallStreamFilter:
         self._start_tag = start_tag
         self.mode = self.MODE_UNDECIDED
         self._buffer = ""
+        # TEXT 模式下「可能是半截标签」的尾巴（如 '<tool_ca'），先扣住不放行
+        self._pending = ""
         self.collected = ""
 
     def feed(self, token: str) -> Optional[str]:
         """喂入一个 token，返回应当透传给用户的文本（没有则返回 None）。"""
         self.collected += token
 
-        if self.mode == self.MODE_TEXT:
-            return token
         if self.mode == self.MODE_TOOL:
             return None
+        if self.mode == self.MODE_TEXT:
+            return self._feed_text(token)
 
         # 未判定状态：持续缓冲，直到能区分
         self._buffer += token
@@ -133,14 +135,54 @@ class ToolCallStreamFilter:
         self._buffer = ""
         return out
 
+    # ---------- TEXT 模式 ----------
+    def _feed_text(self, token: str) -> Optional[str]:
+        """普通文本模式。
+
+        模型并不总是乖乖「只输出工具调用」：更常见的是先说一句
+        「好的，我这就帮你打开。」再输出 ``<tool_call>…</tool_call>``。
+        只要在文本里发现工具调用开标签，就切换到 TOOL 模式、后续内容不再透传，
+        交给上层解析执行，避免「嘴上答应了、实际什么都没做」。
+        """
+        self._pending += token
+
+        index = self._pending.find(self._start_tag)
+        if index != -1:
+            head = self._pending[:index]
+            self._pending = ""
+            self.mode = self.MODE_TOOL
+            return head or None
+
+        # 结尾可能是跨 token 的半截标签，先扣住，等下一个 token 再判断
+        keep = self._partial_tag_length()
+        if keep:
+            out = self._pending[:-keep]
+            self._pending = self._pending[-keep:]
+            return out or None
+
+        out = self._pending
+        self._pending = ""
+        return out or None
+
+    def _partial_tag_length(self) -> int:
+        """结尾处「可能是开标签前缀」的长度；0 表示结尾不是半截标签。"""
+        max_len = min(len(self._start_tag) - 1, len(self._pending))
+        for length in range(max_len, 0, -1):
+            if self._start_tag.startswith(self._pending[-length:]):
+                return length
+        return 0
+
     def flush(self) -> Optional[str]:
-        """流结束时调用；若仍处于未判定状态，则把缓冲内容视为普通文本放出。"""
+        """流结束时调用；把仍未放行的缓冲内容视为普通文本放出。"""
+        parts: List[str] = []
+        if self.mode == self.MODE_TEXT and self._pending:
+            parts.append(self._pending)
+            self._pending = ""
         if self.mode == self.MODE_UNDECIDED and self._buffer:
-            out = self._buffer
+            parts.append(self._buffer)
             self._buffer = ""
             self.mode = self.MODE_TEXT
-            return out
-        return None
+        return "".join(parts) or None
 
     @property
     def is_tool_call(self) -> bool:
@@ -154,13 +196,48 @@ class ToolCallStreamFilter:
 _TOOL_BLOCK_RE = re.compile(
     r"<tool_(call|result)>.*?</tool_\1>", re.DOTALL
 )
+# 开标签（兜底剥离用）
+_TOOL_OPEN_RE = re.compile(r"<tool_(call|result)>")
+# 非标准闭合标签：部分模型会输出自家特殊 token（例如 DeepSeek 的 DSML 标记）。
+# 统一按「"<" + 斜杠 开头、内部不含尖括号的一小段」识别。
+_ALT_CLOSE_RE = re.compile("<" + "/[^<>\n]{0,64}>")
 
 
 def strip_tool_blocks(text: str) -> str:
-    """剥离文本中完整的 <tool_call>/<tool_result> 块（用于清洗展示 / 记忆文本）。"""
+    """剥离文本中的 <tool_call>/<tool_result> 块（用于清洗展示 / 记忆文本）。
+
+    兼容两种异常输出：
+    * 闭合标签非标准（例如 DeepSeek 的 DSML 特殊 token）；
+    * 干脆没有闭合标签。
+    兜底做法：从开标签起，剥到 JSON 对象结束（含其后的异常闭合标签）。
+    """
     if not text or "<tool_" not in text:
         return text
-    return _TOOL_BLOCK_RE.sub("", text)
+
+    cleaned = _TOOL_BLOCK_RE.sub("", text)
+    if "<tool_" not in cleaned:
+        return cleaned
+
+    out: List[str] = []
+    pos = 0
+    while True:
+        match = _TOOL_OPEN_RE.search(cleaned, pos)
+        if match is None:
+            out.append(cleaned[pos:])
+            break
+        out.append(cleaned[pos : match.start()])
+        rest = cleaned[match.end() :]
+        json_text = _extract_first_json_object(rest)
+        if json_text is None:
+            # 没有 JSON：只丢掉开标签本身，别把标签念给用户
+            pos = match.end()
+            continue
+        consumed = rest.find(json_text) + len(json_text)
+        alt = _ALT_CLOSE_RE.match(rest, consumed)
+        if alt:
+            consumed = alt.end()
+        pos = match.end() + consumed
+    return "".join(out)
 
 
 class ToolTagScrubber:
@@ -191,9 +268,17 @@ class ToolTagScrubber:
             if self._inside:
                 close = self._CLOSE[self._inside]
                 idx = self._buf.find(close)
-                if idx != -1:
+                # 兼容非标准闭合标签（如 DeepSeek 的 DSML 特殊 token）
+                alt = _ALT_CLOSE_RE.search(self._buf)
+                alt_end = alt.end() if alt else -1
+                cut = -1
+                if idx != -1 and (alt_end == -1 or idx < alt_end):
+                    cut = idx + len(close)
+                elif alt_end != -1:
+                    cut = alt_end
+                if cut != -1:
                     # 整块（含闭合标签）丢弃，继续处理后面的内容
-                    self._buf = self._buf[idx + len(close) :]
+                    self._buf = self._buf[cut:]
                     self._inside = None
                     continue
                 if len(self._buf) > self.MAX_BUFFER:
@@ -319,9 +404,17 @@ def extract_tool_calls(text: str) -> List[Tuple[str, Dict[str, Any]]]:
     if not text or TOOL_CALL_START not in text:
         return []
 
+    # 不依赖闭合标签：模型可能输出非标准闭合标签或干脆不闭合。
+    # 统一「从每个开标签之后提取第一个完整 JSON 对象」。
+    starts = [m.start() for m in re.finditer(re.escape(TOOL_CALL_START), text)]
     calls: List[Tuple[str, Dict[str, Any]]] = []
-    for match in _TOOL_CALL_BLOCK_RE.findall(text):
-        parsed = _parse_one(match)
+    for index, start in enumerate(starts):
+        begin = start + len(TOOL_CALL_START)
+        end = starts[index + 1] if index + 1 < len(starts) else len(text)
+        candidate = _extract_first_json_object(text[begin:end])
+        if candidate is None:
+            continue
+        parsed = _parse_one(candidate)
         if parsed is not None:
             calls.append(parsed)
     return calls

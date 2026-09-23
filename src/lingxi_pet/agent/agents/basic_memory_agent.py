@@ -376,21 +376,24 @@ class BasicMemoryAgent(AgentInterface):
                 if tail:
                     yield tail
 
-                # 普通回复：本轮结束
-                if not stream_filter.is_tool_call:
-                    final_response = strip_tool_blocks(stream_filter.collected)
-                    break
-
+                # 以「能否解析出工具调用」为准，而不是只看流过滤器的模式判定：
+                # 模型经常先说一句「好的，我这就帮你打开」再输出 <tool_call>，
+                # 这种同样必须执行工具，否则就成了「嘴上答应、实际没做」。
                 tool_calls = extract_tool_calls(stream_filter.collected)
                 if not tool_calls:
-                    # 无法解析的「工具调用」，退化为普通文本
-                    logger.warning(
-                        f"Failed to parse tool call, treating as text: "
-                        f"{stream_filter.collected!r}"
-                    )
-                    cleaned = strip_tool_blocks(stream_filter.collected)
-                    yield cleaned
-                    final_response = cleaned
+                    if stream_filter.is_tool_call:
+                        # 看着像工具调用却解析不出：文本已被过滤器扣住，补放出来
+                        logger.warning(
+                            f"Failed to parse tool call, treating as text: "
+                            f"{stream_filter.collected!r}"
+                        )
+                        cleaned = strip_tool_blocks(stream_filter.collected)
+                        if cleaned:
+                            yield cleaned
+                        final_response = cleaned
+                    else:
+                        # 普通回复（文本已实时透传过），本轮结束
+                        final_response = strip_tool_blocks(stream_filter.collected)
                     break
 
                 if rounds_left <= 0:
