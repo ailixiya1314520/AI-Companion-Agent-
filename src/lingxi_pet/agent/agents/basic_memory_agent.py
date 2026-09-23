@@ -318,7 +318,29 @@ class BasicMemoryAgent(AgentInterface):
         messages.append(user_message)
         if not ephemeral:
             self._add_message(user_message["content"], "user")
-        return messages
+        return self._compact_messages(messages)
+
+    @staticmethod
+    def _compact_messages(
+        messages: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """发送前合并「连续且完全相同」的消息，只压缩视图、不改原始记忆。
+
+        打断后重发同一句话，会让历史里堆出
+        ``[被打断] -> 同一句话 -> [被打断] -> 同一句话 -> 同一句话``
+        这样的序列（最后两条还相邻）——既浪费 token 也可能让模型困惑。
+        相邻重复合并掉；被打断的旧消息保留，模型能从中看出用户重发过。
+        """
+        compacted: List[Dict[str, Any]] = []
+        for msg in messages:
+            if (
+                compacted
+                and msg.get("role") == compacted[-1].get("role")
+                and msg.get("content") == compacted[-1].get("content")
+            ):
+                continue
+            compacted.append(msg)
+        return compacted
 
     def _chat_function_factory(
         self,
