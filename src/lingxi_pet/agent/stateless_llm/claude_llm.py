@@ -3,15 +3,9 @@ This class is responsible for handling asynchronous interaction with Claude API 
 for language generation.
 """
 
-<<<<<<< HEAD:src/lingxi_pet/agent/stateless_llm/claude_llm.py
 from typing import Any, AsyncIterator, Dict, List
 
 from anthropic import AsyncAnthropic, AsyncStream
-=======
-import json
-from typing import AsyncIterator, List, Dict, Any
-
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/stateless_llm/claude_llm.py
 from loguru import logger
 from anthropic import AsyncAnthropic, NOT_GIVEN
 

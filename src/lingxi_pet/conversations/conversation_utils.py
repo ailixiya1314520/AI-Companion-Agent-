@@ -22,11 +22,7 @@ def create_batch_input(
     input_text: str,
     images: Optional[List[Dict[str, Any]]],
     from_name: str,
-<<<<<<< HEAD:src/lingxi_pet/conversations/conversation_utils.py
     ephemeral: bool = False,
-=======
-    metadata: Optional[Dict[str, Any]] = None,
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/conversations/conversation_utils.py
 ) -> BatchInput:
     """
     Create batch input for agent processing.

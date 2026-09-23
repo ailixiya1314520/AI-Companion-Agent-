@@ -1,5 +1,4 @@
 [
-<<<<<<< HEAD
   {
     "name": "阿米娅",
     "description": "Orange-Haired Girl, locally available. no internet required.",
@@ -43,35 +42,6 @@
         "Confused": 30,
         "HeadShake": 30
       }
-=======
-    {
-        "name": "mao_pro",
-        "description": "",
-        "url": "/live2d-models/mao_pro/runtime/mao_pro.model3.json",
-        "kScale": 0.5,
-        "initialXshift": 0,
-        "initialYshift": 0,
-        "kXOffset": 1150,
-        "idleMotionGroupName": "Idle",
-        "emotionMap": {
-            "neutral": 0,
-            "anger": 2,
-            "disgust": 2,
-            "fear": 1,
-            "joy": 3,
-            "smirk": 3,
-            "sadness": 1,
-            "surprise": 3
-        },
-        "tapMotions": {
-            "HitAreaHead": {
-                "": 1
-            },
-            "HitAreaBody": {
-                "": 1
-            }
-        }
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
     }
   },
   {

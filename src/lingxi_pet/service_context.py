@@ -1,30 +1,13 @@
 import json
-<<<<<<< HEAD:src/lingxi_pet/service_context.py
 import os
 import re
 from typing import Optional
 
-=======
-from typing import Callable
-from loguru import logger
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/service_context.py
 from fastapi import WebSocket
 from loguru import logger
 
 from prompts import prompt_loader
 
-<<<<<<< HEAD:src/lingxi_pet/service_context.py
-=======
-from .mcpp.server_registry import ServerRegistry
-from .mcpp.tool_manager import ToolManager
-from .mcpp.mcp_client import MCPClient
-from .mcpp.tool_executor import ToolExecutor
-from .mcpp.tool_adapter import ToolAdapter
-
-from .asr.asr_factory import ASRFactory
-from .tts.tts_factory import TTSFactory
-from .vad.vad_factory import VADFactory
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/service_context.py
 from .agent.agent_factory import AgentFactory
 from .agent.agents.agent_interface import AgentInterface
 from .asr.asr_factory import ASRFactory

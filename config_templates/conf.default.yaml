@@ -9,14 +9,10 @@ system_config:
   tool_prompts:
     # This will be appended to the end of system prompt to let LLM include keywords to control facial expressions.
     # Supported keywords will be automatically loaded into the location of `[<insert_emomap_keys>]`.
-<<<<<<< HEAD
     live2d_expression_prompt: "live2d_expression_prompt"
     # Live2D body motion prompt: tells the LLM to insert `[motion:tag]` when appropriate; available tags
     # are loaded from `model_dict.json`'s `motionMap` into `[<insert_motionmap_keys>]`.
     live2d_motion_prompt: "live2d_motion_prompt"
-=======
-    live2d_expression_prompt: 'live2d_expression_prompt'
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
     # Enable think_tag_prompt to let LLMs without thinking output show inner thoughts, mental activities and actions (in parentheses format) without voice synthesis. See think_tag_prompt for more details.
     # think_tag_prompt: 'think_tag_prompt'
     # live_prompt: 'live_prompt'
@@ -76,7 +72,6 @@ character_config:
         use_mcpp: True
         mcp_enabled_servers: ["time", "ddg-search"] # Enabled MCP servers
 
-<<<<<<< HEAD
         # ===== Tool calling (let the AI inspect the desktop, check weather, etc.) =====
         # When enabled, the AI can call tools, e.g. "what's on my desktop?".
         enable_tools: False
@@ -115,17 +110,6 @@ character_config:
           config:
             model: "mxbai-embed-large:latest"
             ollama_base_url: "http://localhost:11434"
-=======
-      letta_agent:
-        host: 'localhost' # Host address
-        port: 8283 # Port number
-        id: xxx # ID number of the Agent running on the Letta server
-        faster_first_response: True
-        # Method for segmenting sentences: 'regex' or 'pysbd'
-        segment_method: 'pysbd'
-        # Once Letta is chosen as the agent, the LLM that runs in practice is configured on Letta, so the user needs to run the Letta server themselves.
-        # For more detailed information, please refer to their documentation.
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
         
       hume_ai_agent:
         api_key: ''
@@ -199,14 +183,9 @@ character_config:
         temperature: 1.0 # value between 0 to 2
 
       zhipu_llm:
-<<<<<<< HEAD
         llm_api_key: "Your ZhiPu AI API key"
         base_url: "https://open.bigmodel.cn/api/paas/v4" # ZhiPu OpenAI-compatible endpoint
         model: "glm-4-flash"
-=======
-        llm_api_key: 'Your ZhiPu AI API key'
-        model: 'glm-4-flash'
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
         temperature: 1.0 # value between 0 to 2
 
       deepseek_llm:
@@ -542,7 +521,6 @@ character_config:
       #   https://cloud.tencent.com/document/product/551/35017
       #   https://console.cloud.tencent.com/cam/capi
       tencent:
-<<<<<<< HEAD
         secret_id: ""
         secret_key: ""
         region: "ap-guangzhou"
@@ -660,18 +638,3 @@ character_config:
     max_interval_days: 365
     fire_prompt_template: "用户之前设置的提醒到时间了：{content}。请你用一句话自然地提醒用户，不要复述这条指令本身，也不要逐字念出提醒内容。"
     allow_recurring: True
-=======
-        secret_id: ''
-        secret_key: ''
-        region: 'ap-guangzhou'
-        source_lang: 'zh'
-        target_lang: 'ja'
-
-# Live Streaming Integration
-live_config:
-  bilibili_live:
-    # List of BiliBili live room IDs to monitor
-    room_ids: [1991478060]
-    # SESSDATA cookie value (optional, for authenticated requests)
-    sessdata: ""
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5

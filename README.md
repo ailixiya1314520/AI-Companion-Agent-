@@ -3,7 +3,6 @@
 
   <h1>AI Companion Agent</h1>
 
-<<<<<<< HEAD
   <p>
     <strong>A voice-interactive desktop companion with a Live2D avatar.</strong><br/>
     Real-time voice chat · visual perception · transparent desktop-pet mode ·<br/>
@@ -18,17 +17,6 @@
     <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/Code%20style-ruff-261230?logo=ruff&logoColor=white" alt="Ruff"></a>
     <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen" alt="PRs Welcome"></a>
   </p>
-=======
-[![GitHub release](https://img.shields.io/github/v/release/Open-LLM-VTuber/Open-LLM-VTuber)](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/releases) 
-[![license](https://img.shields.io/github/license/Open-LLM-VTuber/Open-LLM-VTuber)](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/master/LICENSE) 
-[![CodeQL](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/actions/workflows/codeql.yml/badge.svg)](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/actions/workflows/codeql.yml)
-[![Ruff](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/actions/workflows/ruff.yml/badge.svg)](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/actions/workflows/ruff.yml)
-[![Docker](https://img.shields.io/badge/Open-LLM-VTuber%2FOpen--LLM--VTuber-%25230db7ed.svg?logo=docker&logoColor=blue&labelColor=white&color=blue)](https://hub.docker.com/r/Open-LLM-VTuber/open-llm-vtuber) 
-[![QQ User Group](https://img.shields.io/badge/QQ_User_Group-792615362-white?style=flat&logo=qq&logoColor=white)](https://qm.qq.com/q/ngvNUQpuKI)
-[![Static Badge](https://img.shields.io/badge/Join%20Chat-Zulip?style=flat&logo=zulip&label=Zulip(dev-community)&color=blue&link=https%3A%2F%2Folv.zulipchat.com)](https://olv.zulipchat.com)
-
-> **📢 v2.0 Development**: We are focusing on Open-LLM-VTuber v2.0 — a complete rewrite of the codebase. v2.0 is currently in its early discussion and planning phase. We kindly ask you to refrain from opening new issues or pull requests for feature requests on v1. To participate in the v2 discussions or contribute, join our developer community on [Zulip](https://olv.zulipchat.com). Weekly meeting schedules will be announced on Zulip. We will continue fixing bugs for v1 and work through existing pull requests.
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
   <p>
     <b>English</b> · <a href="README.CN.md">简体中文</a> ·
@@ -37,26 +25,14 @@
   </p>
 </div>
 
-<<<<<<< HEAD
 ---
-=======
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/Open-LLM-VTuber/Open-LLM-VTuber)
-
-ENGLISH README | [中文 README](./README.CN.md) | [한국어 README](./README.KR.md) | [日本語 README](./README.JP.md)
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
 ## ✨ What is this?
 
-<<<<<<< HEAD
 **AI Companion Agent** turns a large language model into a character that actually *lives on your
 desktop*. It is not just a chatbot with a voice — it is a companion that remembers you, notices
 what you are doing, gets in the mood, hands out XP when you show up, and reminds you to take a
 break.
-=======
-<a href="https://trendshift.io/repositories/27063" target="_blank"><img src="https://trendshift.io/api/badge/repositories/27063" alt="Open-LLM-VTuber%2FOpen-LLM-VTuber | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-
-</h3>
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
 Everything can run **fully offline** on your own machine: local LLM (Ollama / llama.cpp),
 local ASR (sherpa-onnx / Faster-Whisper), local TTS (GPT-SoVITS / MeloTTS / CosyVoice) and a
@@ -81,29 +57,7 @@ local ASR (sherpa-onnx / Faster-Whisper), local TTS (GPT-SoVITS / MeloTTS / Cosy
 
 ## 👀 Demo
 
-<<<<<<< HEAD
 | App mode | With an IDE |
-=======
-> :warning: If you want to run the server remotely and access it on a different machine, such as running the server on your computer and access it on your phone, you will need to configure `https`, because the microphone on the front end will only launch in a secure context (a.k.a. https or localhost). See [MDN Web Doc](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). Therefore, you should configure https with a reverse proxy to access the page on a remote machine (non-localhost).
-
-
-
-## ⭐️ What is this project?
-
-
-**Open-LLM-VTuber** is a unique **voice-interactive AI companion** that not only supports **real-time voice conversations**  and **visual perception** but also features a lively **Live2D avatar**. All functionalities can run completely offline on your computer!
-
-You can treat it as your personal AI companion — whether you want a `virtual girlfriend`, `boyfriend`, `cute pet`, or any other character, it can meet your expectations. The project fully supports `Windows`, `macOS`, and `Linux`, and offers two usage modes: web version and desktop client (with special support for **transparent background desktop pet mode**, allowing the AI companion to accompany you anywhere on your screen).
-
-Although the long-term memory feature is temporarily removed (coming back soon), thanks to the persistent storage of chat logs, you can always continue your previous unfinished conversations without losing any precious interactive moments.
-
-In terms of backend support, we have integrated a rich variety of LLM inference, text-to-speech, and speech recognition solutions. If you want to customize your AI companion, you can refer to the [Character Customization Guide](https://open-llm-vtuber.github.io/docs/user-guide/live2d) to customize your AI companion's appearance and persona.
-
-The reason it's called `Open-LLM-Vtuber` instead of `Open-LLM-Companion` or `Open-LLM-Waifu` is because the project's initial development goal was to use open-source solutions that can run offline on platforms other than Windows to recreate the closed-source AI Vtuber `neuro-sama`.
-
-### 👀 Demo
-| ![](assets/i1.jpg) | ![](assets/i2.jpg) |
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 |:---:|:---:|
 | ![](./assets/i1_app_mode.jpg) | ![](./assets/i2_pet_vscode.jpg) |
 | **Desktop pet mode** | **Web mode** |
@@ -141,15 +95,7 @@ uv run run_server.py
 # → http://127.0.0.1:12393
 ```
 
-<<<<<<< HEAD
 Then open:
-=======
-## 🤗 Want to contribute?
-Checkout the [development guide](https://docs.llmvtuber.com/docs/development-guide/overview).
-
-
-# 🎉🎉🎉 Related Projects
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
 | URL | Mode |
 |---|---|
@@ -244,16 +190,7 @@ clobbers the others. See [`DEV_DOC.md` §2.2 N](DEV_DOC.md).
 
 ---
 
-<<<<<<< HEAD
 ## 🛠️ Tech Stack
-=======
-## Contributors
-Thanks our contributors and maintainers for making this project possible.
-
-<a href="https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=Open-LLM-VTuber/Open-LLM-VTuber" />
-</a>
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
 | Layer | Choices |
 |---|---|
@@ -268,11 +205,7 @@ Thanks our contributors and maintainers for making this project possible.
 
 ---
 
-<<<<<<< HEAD
 ## ⚙️ Configuration
-=======
-[![Star History Chart](https://api.star-history.com/svg?repos=Open-LLM-VTuber/open-llm-vtuber&type=Date)](https://star-history.com/#Open-LLM-VTuber/open-llm-vtuber&Date)
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
 All behavior is driven by `conf.yaml` (generated from `config_templates/`). Highlights:
 

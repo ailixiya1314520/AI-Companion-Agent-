@@ -6,7 +6,6 @@ and utility functions for loading/saving configurations.
 """
 
 # Import main configuration classes
-<<<<<<< HEAD:src/lingxi_pet/config_manager/__init__.py
 from .agent import (
     AgentConfig,
     AgentSettings,
@@ -16,16 +15,6 @@ from .agent import (
     Mem0LLMConfig,
     Mem0VectorStoreConfig,
     StatelessLLMConfigs,
-=======
-from .main import Config
-from .system import SystemConfig
-from .character import CharacterConfig
-from .live import LiveConfig, BiliBiliLiveConfig
-from .stateless_llm import (
-    OpenAICompatibleConfig,
-    ClaudeConfig,
-    LlamaCppConfig,
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/config_manager/__init__.py
 )
 from .asr import (
     ASRConfig,

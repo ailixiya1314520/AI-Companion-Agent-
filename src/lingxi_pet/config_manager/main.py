@@ -4,13 +4,8 @@ from typing import ClassVar, Dict
 from pydantic import BaseModel, Field
 
 from .character import CharacterConfig
-<<<<<<< HEAD:src/lingxi_pet/config_manager/main.py
 from .i18n import Description, I18nMixin
 from .system import SystemConfig
-=======
-from .live import LiveConfig
-from .i18n import I18nMixin, Description
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/config_manager/main.py
 
 
 class Config(I18nMixin, BaseModel):

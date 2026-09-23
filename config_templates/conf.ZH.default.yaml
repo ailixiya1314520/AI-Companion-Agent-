@@ -11,12 +11,8 @@ system_config:
   port: 12393 # 服务器监听的端口
   config_alts_dir: 'characters' # 用于存放替代配置的目录
   tool_prompts: # 要插入到角色提示词中的工具提示词
-<<<<<<< HEAD
     live2d_expression_prompt: "live2d_expression_prompt" # 将追加到系统提示末尾，让 LLM（大型语言模型）包含控制面部表情的关键字。支持的关键字将自动加载到 `[<insert_emomap_keys>]` 的位置。
     live2d_motion_prompt: "live2d_motion_prompt" # 动作提示词：让 LLM 在合适时机插入 `[motion:tag]`，tag 会自动从 `model_dict.json` 的 `motionMap` 加载到 `[<insert_motionmap_keys>]`。
-=======
-    live2d_expression_prompt: 'live2d_expression_prompt' # 将追加到系统提示末尾，让 LLM（大型语言模型）包含控制面部表情的关键字。支持的关键字将自动加载到 `[<insert_emomap_keys>]` 的位置。
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
     # 启用 think_tag_prompt 可让不具备思考输出的 LLM 也能展示内心想法、心理活动和动作（以括号形式呈现），但不会进行语音合成。更多详情请参考 think_tag_prompt。
     # think_tag_prompt: 'think_tag_prompt'
     # live_prompt: 'live_prompt'
@@ -67,7 +63,6 @@ character_config:
         llm_provider: 'ollama_llm' # 使用的 LLM 提供商
         # 是否在第一句回应时遇上逗号就直接生成音频以减少首句延迟（默认：True）
         faster_first_response: True
-<<<<<<< HEAD
         # 句子分割方法："regex" 或 "pysbd"
         segment_method: "pysbd"
 
@@ -109,14 +104,6 @@ character_config:
           config:
             model: "mxbai-embed-large:latest" # 使用的模型
             ollama_base_url: "http://localhost:11434" # Ollama 基础 URL
-=======
-        # 句子分割方法：'regex' 或 'pysbd'
-        segment_method: 'pysbd'
-        # 是否使用 MCP（Model Context Protocol） Plus 以使 LLM 获得使用工具的能力（默认：False）
-        # 'Plus' 意味着它包含了通过 OpenAI API 调用工具的能力。
-        use_mcpp: False
-        mcp_enabled_servers: ["time", "ddg-search"] # 启用的 MCP 服务器
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
       hume_ai_agent:
         api_key: ''
@@ -199,14 +186,9 @@ character_config:
         temperature: 1.0 # 温度，介于 0 到 2 之间
 
       zhipu_llm:
-<<<<<<< HEAD
         llm_api_key: "Your ZhiPu AI API key" # 智谱 AI API 密钥
         base_url: "https://open.bigmodel.cn/api/paas/v4" # 智谱 OpenAI 兼容接口
         model: "glm-4-flash" # 使用的模型
-=======
-        llm_api_key: 'Your ZhiPu AI API key' # 智谱 AI API 密钥
-        model: 'glm-4-flash' # 使用的模型
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
         temperature: 1.0 # 温度，介于 0 到 2 之间
 
       deepseek_llm:
@@ -539,7 +521,6 @@ character_config:
       #   https://cloud.tencent.com/document/product/551/35017
       #   https://console.cloud.tencent.com/cam/capi
       tencent:
-<<<<<<< HEAD
         secret_id: ""
         secret_key: ""
         region: "ap-guangzhou"
@@ -663,18 +644,3 @@ character_config:
     max_interval_days: 365 # 允许的最大提醒跨度
     fire_prompt_template: "用户之前设置的提醒到时间了：{content}。请你用一句话自然地提醒用户，不要复述这条指令本身，也不要逐字念出提醒内容。"
     allow_recurring: True
-=======
-        secret_id: ''
-        secret_key: ''
-        region: 'ap-guangzhou'
-        source_lang: 'zh'
-        target_lang: 'ja'
-
-# 直播平台集成
-live_config:
-  bilibili_live:
-    # 要监控的B站直播间ID列表（直播间URL中的数字）
-    room_ids: [1991478060]
-    # SESSDATA cookie值（可选，用于认证请求，可以查看发送弹幕用户名）
-    sessdata: ""
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5

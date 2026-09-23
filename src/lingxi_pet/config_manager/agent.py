@@ -6,13 +6,8 @@ different types of agents.
 from typing import ClassVar, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
-<<<<<<< HEAD:src/lingxi_pet/config_manager/agent.py
 
 from .i18n import Description, I18nMixin
-=======
-from typing import Dict, ClassVar, Optional, Literal, List
-from .i18n import I18nMixin, Description
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/config_manager/agent.py
 from .stateless_llm import StatelessLLMConfigs
 
 # ======== Configurations for different Agents ========
@@ -38,15 +33,9 @@ class BasicMemoryAgentConfig(I18nMixin, BaseModel):
 
     faster_first_response: Optional[bool] = Field(True, alias="faster_first_response")
     segment_method: Literal["regex", "pysbd"] = Field("pysbd", alias="segment_method")
-<<<<<<< HEAD:src/lingxi_pet/config_manager/agent.py
     enable_tools: Optional[bool] = Field(False, alias="enable_tools")
     tools: Optional[List[str]] = Field(None, alias="tools")
     max_tool_rounds: Optional[int] = Field(3, alias="max_tool_rounds")
-=======
-    use_mcpp: Optional[bool] = Field(False, alias="use_mcpp")
-    mcp_enabled_servers: Optional[List[str]] = Field([], alias="mcp_enabled_servers")
-
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/config_manager/agent.py
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
         "llm_provider": Description(
             en="LLM provider to use for this agent",
@@ -60,7 +49,6 @@ class BasicMemoryAgentConfig(I18nMixin, BaseModel):
             en="Method for segmenting sentences: 'regex' or 'pysbd' (default: 'pysbd')",
             zh="分割句子的方法：'regex' 或 'pysbd'（默认：'pysbd'）",
         ),
-<<<<<<< HEAD:src/lingxi_pet/config_manager/agent.py
         "enable_tools": Description(
             en="Enable tool calling so the agent can inspect the desktop, check weather, set reminders, etc. (default: False)",
             zh="是否启用工具调用，让智能体可以查看桌面文件、查天气、设置提醒等（默认：False）",
@@ -72,15 +60,6 @@ class BasicMemoryAgentConfig(I18nMixin, BaseModel):
         "max_tool_rounds": Description(
             en="Maximum number of tool-calling rounds per user turn (default: 3)",
             zh="每轮对话最多允许的工具调用轮数（默认：3）",
-=======
-        "use_mcpp": Description(
-            en="Whether to use MCP (Model Context Protocol) for the agent (default: True)",
-            zh="是否使用为智能体启用 MCP (Model Context Protocol) Plus（默认：False）",
-        ),
-        "mcp_enabled_servers": Description(
-            en="List of MCP servers to enable for the agent",
-            zh="为智能体启用 MCP 服务器列表",
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/config_manager/agent.py
         ),
     }
 

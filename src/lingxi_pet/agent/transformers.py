@@ -58,16 +58,12 @@ def sentence_divider(
 
 def actions_extractor(live2d_model: Live2dModel):
     """
-<<<<<<< HEAD:src/lingxi_pet/agent/transformers.py
     Decorator that extracts actions from sentences.
 
     同时提取表情（``[...]`` → ``Actions.expressions``）与动作
     （``[motion:tag]`` → ``Actions.motion``）。仅在句子里没有「标签
     状态机」标志（START/END）的纯文本上提取，避免和 <thinking> 等
     系统标签冲突。
-=======
-    Decorator that extracts actions from sentences, passing through dicts.
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/transformers.py
     """
 
     def decorator(
@@ -80,7 +76,6 @@ def actions_extractor(live2d_model: Live2dModel):
         @wraps(func)
         async def wrapper(
             *args, **kwargs
-<<<<<<< HEAD:src/lingxi_pet/agent/transformers.py
         ) -> AsyncIterator[Tuple[SentenceWithTags, Actions]]:
             sentence_stream = func(*args, **kwargs)
             async for sentence in sentence_stream:
@@ -98,32 +93,6 @@ def actions_extractor(live2d_model: Live2dModel):
                         if motion:
                             actions.motion = motion
                 yield sentence, actions
-=======
-        ) -> AsyncIterator[
-            Union[Tuple[SentenceWithTags, Actions], Dict[str, Any]]
-        ]:  # Yield type hint
-            stream = func(*args, **kwargs)
-            async for item in stream:
-                if isinstance(item, SentenceWithTags):
-                    sentence = item
-                    actions = Actions()
-                    # Only extract emotions for non-tag text
-                    if not any(
-                        tag.state in [TagState.START, TagState.END]
-                        for tag in sentence.tags
-                    ):
-                        expressions = live2d_model.extract_emotion(sentence.text)
-                        if expressions:
-                            actions.expressions = expressions
-                    yield sentence, actions  # Yield the tuple
-                elif isinstance(item, dict):
-                    # Pass through dictionaries
-                    yield item
-                else:
-                    logger.warning(
-                        f"actions_extractor received unexpected type: {type(item)}"
-                    )
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/transformers.py
 
         return wrapper
 
@@ -132,15 +101,11 @@ def actions_extractor(live2d_model: Live2dModel):
 
 def display_processor(live2d_model: Live2dModel = None):
     """
-<<<<<<< HEAD:src/lingxi_pet/agent/transformers.py
     Decorator that processes text for display.
 
     从展示文本中剥离表情 tag（``[joy]``）与动作 tag（``[motion:hi]``），
     避免它们原样显示在字幕气泡里。剥离前 actions_extractor 已提取过
     它们，这里删除是安全的。
-=======
-    Decorator that processes text for display, passing through dicts.
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/transformers.py
     """
 
     def decorator(
@@ -177,7 +142,6 @@ def display_processor(live2d_model: Live2dModel = None):
                             elif tag.state == TagState.END:
                                 text = ")"
 
-<<<<<<< HEAD:src/lingxi_pet/agent/transformers.py
                 # 剥离表情 / 动作 tag（模型未配置对应 map 时等价于原样返回）
                 if live2d_model is not None:
                     text = live2d_model.remove_emotion_keywords(text)
@@ -185,17 +149,6 @@ def display_processor(live2d_model: Live2dModel = None):
 
                 display = DisplayText(text=text)  # Simplified DisplayText creation
                 yield sentence, display, actions
-=======
-                    display = DisplayText(text=text)  # Simplified DisplayText creation
-                    yield sentence, display, actions  # Yield the tuple
-                elif isinstance(item, dict):
-                    # Pass through dictionaries
-                    yield item
-                else:
-                    logger.warning(
-                        f"display_processor received unexpected type: {type(item)}"
-                    )
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/transformers.py
 
         return wrapper
 

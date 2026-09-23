@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import ctypes
 import locale
 import logging
@@ -10,11 +9,6 @@ import sys
 from datetime import datetime
 
 from merge_configs import compare_configs, merge_configs
-=======
-import time
-from upgrade_codes.upgrade_manager import UpgradeManager
-from upgrade_codes.upgrade_core.constants import TEXTS
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
 upgrade_manager = UpgradeManager()
 upgrade_manager.check_user_config_exists()
@@ -24,7 +18,6 @@ def run_upgrade():
     logger = upgrade_manager.logger
     start_time = time.time()
 
-<<<<<<< HEAD
     # File handler (no colors)
     file_handler = logging.FileHandler(log_filename)
     file_handler.setLevel(logging.DEBUG)
@@ -270,10 +263,6 @@ def perform_upgrade(custom_logger=None):
 
     logger.info(TEXTS["en"]["welcome_message"])
     lang = select_language()
-=======
-    lang = upgrade_manager.lang
-    logger.info(TEXTS[lang]["welcome_message"])
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
     texts = TEXTS[lang]
 
     logger.info(texts["start_upgrade"])

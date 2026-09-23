@@ -2,17 +2,12 @@ import asyncio
 import json
 from typing import Any, Dict, List, Optional, Union
 
-<<<<<<< HEAD:src/lingxi_pet/conversations/group_conversation.py
 import numpy as np
 from fastapi import WebSocket
 from loguru import logger
 
 from ..chat_history_manager import store_message
 from ..service_context import ServiceContext
-=======
-from ..agent.output_types import AudioOutput, SentenceOutput
-
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/conversations/group_conversation.py
 from .conversation_utils import (
     EMOJI_LIST,
     cleanup_conversation,
@@ -38,13 +33,8 @@ async def process_group_conversation(
     initiator_client_uid: str,
     user_input: Union[str, np.ndarray],
     images: Optional[List[Dict[str, Any]]] = None,
-<<<<<<< HEAD:src/lingxi_pet/conversations/group_conversation.py
     session_emoji: Optional[str] = None,
     group_id: Optional[str] = None,
-=======
-    session_emoji: str = np.random.choice(EMOJI_LIST),
-    metadata: Optional[Dict[str, Any]] = None,
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/conversations/group_conversation.py
 ) -> None:
     """Process group conversation
 
@@ -57,12 +47,8 @@ async def process_group_conversation(
         user_input: Text or audio input from user
         images: Optional list of image data
         session_emoji: Emoji identifier for the conversation
-<<<<<<< HEAD:src/lingxi_pet/conversations/group_conversation.py
         group_id: Real group id from ChatGroupManager. Falls back to
             `group_{initiator_client_uid}` when not provided.
-=======
-        metadata: Optional metadata for special processing flags
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/conversations/group_conversation.py
     """
     # 避免使用可变默认值（会在导入时只求值一次）
     if session_emoji is None:

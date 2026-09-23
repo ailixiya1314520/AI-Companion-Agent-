@@ -5,16 +5,8 @@ from loguru import logger
 from .agents.agent_interface import AgentInterface
 from .agents.basic_memory_agent import BasicMemoryAgent
 from .agents.hume_ai import HumeAIAgent
-<<<<<<< HEAD:src/lingxi_pet/agent/agent_factory.py
 from .stateless_llm_factory import LLMFactory as StatelessLLMFactory
 from .tools import build_default_registry
-=======
-from .agents.letta_agent import LettaAgent
-
-from ..mcpp.tool_manager import ToolManager
-from ..mcpp.tool_executor import ToolExecutor
-from typing import Optional
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/agent_factory.py
 
 
 class AgentFactory:
@@ -65,7 +57,6 @@ class AgentFactory:
                 llm_provider=llm_provider, system_prompt=system_prompt, **llm_config
             )
 
-<<<<<<< HEAD:src/lingxi_pet/agent/agent_factory.py
             # 按需构建工具注册表（桌面查看、天气、提醒等）
             tool_registry = None
             if basic_memory_settings.get("enable_tools", False):
@@ -75,14 +66,6 @@ class AgentFactory:
                 logger.info(
                     f"Tools enabled for basic_memory_agent: {tool_registry.names()}"
                 )
-=======
-            tool_prompts = kwargs.get("system_config", {}).get("tool_prompts", {})
-
-            # Extract MCP components/data needed by BasicMemoryAgent from kwargs
-            tool_manager: Optional[ToolManager] = kwargs.get("tool_manager")
-            tool_executor: Optional[ToolExecutor] = kwargs.get("tool_executor")
-            mcp_prompt_string: str = kwargs.get("mcp_prompt_string", "")
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/agent_factory.py
 
             # Create the agent with the LLM and live2d_model
             return BasicMemoryAgent(
@@ -96,15 +79,8 @@ class AgentFactory:
                 segment_method=basic_memory_settings.get("segment_method", "pysbd"),
                 use_mcpp=basic_memory_settings.get("use_mcpp", False),
                 interrupt_method=interrupt_method,
-<<<<<<< HEAD:src/lingxi_pet/agent/agent_factory.py
                 tool_registry=tool_registry,
                 max_tool_rounds=basic_memory_settings.get("max_tool_rounds", 3),
-=======
-                tool_prompts=tool_prompts,
-                tool_manager=tool_manager,
-                tool_executor=tool_executor,
-                mcp_prompt_string=mcp_prompt_string,
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/agent_factory.py
             )
 
         elif conversation_agent_choice == "mem0_agent":

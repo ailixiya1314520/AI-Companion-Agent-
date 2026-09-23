@@ -32,38 +32,20 @@ async def process_single_conversation(
     client_uid: str,
     user_input: Union[str, np.ndarray],
     images: Optional[List[Dict[str, Any]]] = None,
-<<<<<<< HEAD:src/lingxi_pet/conversations/single_conversation.py
     session_emoji: Optional[str] = None,
     broadcast_func: Optional[
         Callable
     ] = None,  # 2. 在函数签名中增加 broadcast_func 参数
     ephemeral: bool = False,
     playback_timeout: Optional[float] = None,
-=======
-    session_emoji: str = np.random.choice(EMOJI_LIST),
-    metadata: Optional[Dict[str, Any]] = None,
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/conversations/single_conversation.py
 ) -> str:
     """
     Process a single-user conversation turn.
 
     Args:
-<<<<<<< HEAD:src/lingxi_pet/conversations/single_conversation.py
         ephemeral: 为 True 时表示这不是用户说的话，而是系统指令
             （例如空闲主动搭话／开场问候），不会写入聊天记录与 Agent 记忆。
         playback_timeout: 等待前端播放完成的最长秒数，None 表示一直等。
-=======
-        context: Service context containing all configurations and engines
-        websocket_send: WebSocket send function
-        client_uid: Client unique identifier
-        user_input: Text or audio input from user
-        images: Optional list of image data
-        session_emoji: Emoji identifier for the conversation
-        metadata: Optional metadata for special processing flags
-
-    Returns:
-        str: Complete response text
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/conversations/single_conversation.py
     """
     # 避免使用可变默认值（会在导入时只求值一次，导致所有会话共用同一个 emoji）
     if session_emoji is None:
@@ -84,18 +66,9 @@ async def process_single_conversation(
             input_text=input_text,
             images=images,
             from_name=context.character_config.human_name,
-<<<<<<< HEAD:src/lingxi_pet/conversations/single_conversation.py
             ephemeral=ephemeral,
         )
         if context.history_uid and not ephemeral:
-=======
-            metadata=metadata,
-        )
-
-        # Store user message (check if we should skip storing to history)
-        skip_history = metadata and metadata.get("skip_history", False)
-        if context.history_uid and not skip_history:
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/conversations/single_conversation.py
             store_message(
                 conf_uid=context.character_config.conf_uid,
                 history_uid=context.history_uid,
@@ -103,7 +76,6 @@ async def process_single_conversation(
                 content=input_text,
                 name=context.character_config.human_name,
             )
-<<<<<<< HEAD:src/lingxi_pet/conversations/single_conversation.py
         if ephemeral:
             logger.info(f"Proactive instruction: {input_text}")
         else:
@@ -126,67 +98,6 @@ async def process_single_conversation(
             tts_manager=tts_manager,
             on_partial=_broadcast_partial if broadcast_func else None,
         )
-=======
-
-        if skip_history:
-            logger.debug("Skipping storing user input to history (proactive speak)")
-
-        logger.info(f"User input: {input_text}")
-        if images:
-            logger.info(f"With {len(images)} images")
-
-        try:
-            # agent.chat yields Union[SentenceOutput, Dict[str, Any]]
-            agent_output_stream = context.agent_engine.chat(batch_input)
-
-            async for output_item in agent_output_stream:
-                if (
-                    isinstance(output_item, dict)
-                    and output_item.get("type") == "tool_call_status"
-                ):
-                    # Handle tool status event: send WebSocket message
-                    output_item["name"] = context.character_config.character_name
-                    logger.debug(f"Sending tool status update: {output_item}")
-
-                    await websocket_send(json.dumps(output_item))
-
-                elif isinstance(output_item, (SentenceOutput, AudioOutput)):
-                    # Handle SentenceOutput or AudioOutput
-                    response_part = await process_agent_output(
-                        output=output_item,
-                        character_config=context.character_config,
-                        live2d_model=context.live2d_model,
-                        tts_engine=context.tts_engine,
-                        websocket_send=websocket_send,  # Pass websocket_send for audio/tts messages
-                        tts_manager=tts_manager,
-                        translate_engine=context.translate_engine,
-                    )
-                    # Ensure response_part is treated as a string before concatenation
-                    response_part_str = (
-                        str(response_part) if response_part is not None else ""
-                    )
-                    full_response += response_part_str  # Accumulate text response
-                else:
-                    logger.warning(
-                        f"Received unexpected item type from agent chat stream: {type(output_item)}"
-                    )
-                    logger.debug(f"Unexpected item content: {output_item}")
-
-        except Exception as e:
-            logger.exception(
-                f"Error processing agent response stream: {e}"
-            )  # Log with stack trace
-            await websocket_send(
-                json.dumps(
-                    {
-                        "type": "error",
-                        "message": f"Error processing agent response: {str(e)}",
-                    }
-                )
-            )
-            # full_response will contain partial response before error
-        # --- End processing agent response ---
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/conversations/single_conversation.py
 
         # --- 核心改动：在这里广播AI的最终回答 ---
         # 3. 在得到完整回答后，调用广播函数
@@ -218,7 +129,6 @@ async def process_single_conversation(
             )
             logger.info(f"AI response: {full_response}")
 
-<<<<<<< HEAD:src/lingxi_pet/conversations/single_conversation.py
         # 桌宠情绪：对话顺利结束 → happy
         try:
             record_pet_mood_event(context, kind="end")
@@ -226,9 +136,6 @@ async def process_single_conversation(
             pass
 
         return full_response
-=======
-        return full_response  # Return accumulated full_response
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/conversations/single_conversation.py
 
     except asyncio.CancelledError:
         logger.info(f"🤡👍 Conversation {session_emoji} cancelled because interrupted.")
@@ -246,7 +153,6 @@ async def process_single_conversation(
         raise
     finally:
         cleanup_conversation(tts_manager, session_emoji)
-<<<<<<< HEAD:src/lingxi_pet/conversations/single_conversation.py
 
 
 # process_agent_response 函数无需修改
@@ -278,5 +184,3 @@ async def process_agent_response(
         logger.error(f"Error processing agent response: {e}")
         raise
     return full_response
-=======
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/conversations/single_conversation.py

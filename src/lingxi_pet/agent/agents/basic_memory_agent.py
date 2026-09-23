@@ -1,35 +1,7 @@
-<<<<<<< HEAD:src/lingxi_pet/agent/agents/basic_memory_agent.py
 from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional
 
 from loguru import logger
 
-=======
-from typing import (
-    AsyncIterator,
-    List,
-    Dict,
-    Any,
-    Callable,
-    Literal,
-    Union,
-    Optional,
-)
-from loguru import logger
-from .agent_interface import AgentInterface
-from ..output_types import SentenceOutput, DisplayText
-from ..stateless_llm.stateless_llm_interface import StatelessLLMInterface
-from ..stateless_llm.claude_llm import AsyncLLM as ClaudeAsyncLLM
-from ..stateless_llm.openai_compatible_llm import AsyncLLM as OpenAICompatibleAsyncLLM
-from ...chat_history_manager import get_history
-from ..transformers import (
-    sentence_divider,
-    actions_extractor,
-    tts_filter,
-    display_processor,
-)
-from ...config_manager import TTSPreprocessorConfig
-from ..input_types import BatchInput, TextSource
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/agents/basic_memory_agent.py
 from prompts import prompt_loader
 from ...mcpp.tool_manager import ToolManager
 from ...mcpp.json_detector import StreamJSONDetector
@@ -74,7 +46,6 @@ class BasicMemoryAgent(AgentInterface):
         segment_method: str = "pysbd",
         use_mcpp: bool = False,
         interrupt_method: Literal["system", "user"] = "user",
-<<<<<<< HEAD:src/lingxi_pet/agent/agents/basic_memory_agent.py
         tool_registry: Optional[ToolRegistry] = None,
         max_tool_rounds: int = 3,
     ):
@@ -94,14 +65,6 @@ class BasicMemoryAgent(AgentInterface):
             max_tool_rounds: `int` - Max number of tool-calling rounds per turn
 
         """
-=======
-        tool_prompts: Dict[str, str] = None,
-        tool_manager: Optional[ToolManager] = None,
-        tool_executor: Optional[ToolExecutor] = None,
-        mcp_prompt_string: str = "",
-    ):
-        """Initialize agent with LLM and configuration."""
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/agents/basic_memory_agent.py
         super().__init__()
         self._memory = []
         self._live2d_model = live2d_model
@@ -110,7 +73,6 @@ class BasicMemoryAgent(AgentInterface):
         self._segment_method = segment_method
         self._use_mcpp = use_mcpp
         self.interrupt_method = interrupt_method
-<<<<<<< HEAD:src/lingxi_pet/agent/agents/basic_memory_agent.py
         # Tool calling：必须在 _set_llm 之前设置，因为 chat 工厂会读取它们
         self._tool_registry = (
             tool_registry if tool_registry and tool_registry.all() else None
@@ -136,59 +98,6 @@ class BasicMemoryAgent(AgentInterface):
                 else "."
             )
         )
-=======
-        self._tool_prompts = tool_prompts or {}
-        self._interrupt_handled = False
-        self.prompt_mode_flag = False
-
-        self._tool_manager = tool_manager
-        self._tool_executor = tool_executor
-        self._mcp_prompt_string = mcp_prompt_string
-        self._json_detector = StreamJSONDetector()
-
-        self._formatted_tools_openai = []
-        self._formatted_tools_claude = []
-        if self._tool_manager:
-            self._formatted_tools_openai = self._tool_manager.get_formatted_tools(
-                "OpenAI"
-            )
-            self._formatted_tools_claude = self._tool_manager.get_formatted_tools(
-                "Claude"
-            )
-            logger.debug(
-                f"Agent received pre-formatted tools - OpenAI: {len(self._formatted_tools_openai)}, Claude: {len(self._formatted_tools_claude)}"
-            )
-        else:
-            logger.debug(
-                "ToolManager not provided, agent will not have pre-formatted tools."
-            )
-
-        self._set_llm(llm)
-        self.set_system(system if system else self._system)
-
-        if self._use_mcpp and not all(
-            [
-                self._tool_manager,
-                self._tool_executor,
-                self._json_detector,
-            ]
-        ):
-            logger.warning(
-                "use_mcpp is True, but some MCP components are missing in the agent. Tool calling might not work as expected."
-            )
-        elif not self._use_mcpp and any(
-            [
-                self._tool_manager,
-                self._tool_executor,
-                self._json_detector,
-            ]
-        ):
-            logger.warning(
-                "use_mcpp is False, but some MCP components were passed to the agent."
-            )
-
-        logger.info("BasicMemoryAgent initialized.")
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/agents/basic_memory_agent.py
 
     def _set_llm(self, llm: StatelessLLMInterface):
         """Set the LLM for chat completion."""
@@ -359,7 +268,6 @@ class BasicMemoryAgent(AgentInterface):
             if text_data.source == TextSource.INPUT:
                 message_parts.append(text_data.content)
             elif text_data.source == TextSource.CLIPBOARD:
-<<<<<<< HEAD:src/lingxi_pet/agent/agents/basic_memory_agent.py
                 message_parts.append(f"[Clipboard content: {text_data.content}]")
 
         # Process images in order
@@ -410,63 +318,6 @@ class BasicMemoryAgent(AgentInterface):
         messages.append(user_message)
         if not ephemeral:
             self._add_message(user_message["content"], "user")
-=======
-                message_parts.append(
-                    f"[User shared content from clipboard: {text_data.content}]"
-                )
-
-        if input_data.images:
-            message_parts.append("\n[User has also provided images]")
-
-        return "\n".join(message_parts).strip()
-
-    def _to_messages(self, input_data: BatchInput) -> List[Dict[str, Any]]:
-        """Prepare messages for LLM API call."""
-        messages = self._memory.copy()
-        user_content = []
-        text_prompt = self._to_text_prompt(input_data)
-        if text_prompt:
-            user_content.append({"type": "text", "text": text_prompt})
-
-        if input_data.images:
-            image_added = False
-            for img_data in input_data.images:
-                if isinstance(img_data.data, str) and img_data.data.startswith(
-                    "data:image"
-                ):
-                    user_content.append(
-                        {
-                            "type": "image_url",
-                            "image_url": {"url": img_data.data, "detail": "auto"},
-                        }
-                    )
-                    image_added = True
-                else:
-                    logger.error(
-                        f"Invalid image data format: {type(img_data.data)}. Skipping image."
-                    )
-
-            if not image_added and not text_prompt:
-                logger.warning(
-                    "User input contains images but none could be processed."
-                )
-
-        if user_content:
-            user_message = {"role": "user", "content": user_content}
-            messages.append(user_message)
-
-            skip_memory = False
-            if input_data.metadata and input_data.metadata.get("skip_memory", False):
-                skip_memory = True
-
-            if not skip_memory:
-                self._add_message(
-                    text_prompt if text_prompt else "[User provided image(s)]", "user"
-                )
-        else:
-            logger.warning("No content generated for user message.")
-
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/agents/basic_memory_agent.py
         return messages
 
     async def _claude_tool_interaction_loop(
@@ -785,7 +636,6 @@ class BasicMemoryAgent(AgentInterface):
             tool_mode = None
             llm_supports_native_tools = False
 
-<<<<<<< HEAD:src/lingxi_pet/agent/agents/basic_memory_agent.py
             # 未启用工具时，保持原有的最简流式逻辑
             if not self._tool_registry:
                 complete_response = ""
@@ -870,63 +720,6 @@ class BasicMemoryAgent(AgentInterface):
 
             if final_response:
                 self._add_message(final_response, "assistant")
-=======
-            if self._use_mcpp and self._tool_manager:
-                tools = None
-                if isinstance(self._llm, ClaudeAsyncLLM):
-                    tool_mode = "Claude"
-                    tools = self._formatted_tools_claude
-                    llm_supports_native_tools = True
-                elif isinstance(self._llm, OpenAICompatibleAsyncLLM):
-                    tool_mode = "OpenAI"
-                    tools = self._formatted_tools_openai
-                    llm_supports_native_tools = True
-                else:
-                    logger.warning(
-                        f"LLM type {type(self._llm)} not explicitly handled for tool mode determination."
-                    )
-
-                if llm_supports_native_tools and not tools:
-                    logger.warning(
-                        f"No tools available/formatted for '{tool_mode}' mode, despite MCP being enabled."
-                    )
-
-            if self._use_mcpp and tool_mode == "Claude":
-                logger.debug(
-                    f"Starting Claude tool interaction loop with {len(tools)} tools."
-                )
-                async for output in self._claude_tool_interaction_loop(
-                    messages, tools if tools else []
-                ):
-                    yield output
-                return
-            elif self._use_mcpp and tool_mode == "OpenAI":
-                logger.debug(
-                    f"Starting OpenAI tool interaction loop with {len(tools)} tools."
-                )
-                async for output in self._openai_tool_interaction_loop(
-                    messages, tools if tools else []
-                ):
-                    yield output
-                return
-            else:
-                logger.info("Starting simple chat completion.")
-                token_stream = self._llm.chat_completion(messages, self._system)
-                complete_response = ""
-                async for event in token_stream:
-                    text_chunk = ""
-                    if isinstance(event, dict) and event.get("type") == "text_delta":
-                        text_chunk = event.get("text", "")
-                    elif isinstance(event, str):
-                        text_chunk = event
-                    else:
-                        continue
-                    if text_chunk:
-                        yield text_chunk
-                        complete_response += text_chunk
-                if complete_response:
-                    self._add_message(complete_response, "assistant")
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/agents/basic_memory_agent.py
 
         return chat_with_memory
 

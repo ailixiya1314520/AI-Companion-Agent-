@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Contributing to AI Companion Agent
 
 Thanks for your interest in improving this project! 🎉
@@ -115,9 +114,3 @@ architecture, the module map and the "gotchas".
 
 By contributing you agree that your contributions are licensed under the
 [MIT License](LICENSE).
-=======
-
-Please read the [Development - Overview](https://open-llm-vtuber.github.io/docs/development-guide/overview) before contributing.
-
-If the site is down (like after a thousand years), refer to the [source repo of our documentation site](https://github.com/Open-LLM-VTuber/open-llm-vtuber.github.io/blob/main/docs/development-guide/overview.md)
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5

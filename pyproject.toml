@@ -1,13 +1,7 @@
 [project]
-<<<<<<< HEAD
 name = "ai-companion-agent"
 version = "1.1.0"
 description = "AI Companion Agent — a voice-interactive desktop companion with a Live2D avatar, transparent desktop-pet mode, affinity, long-term memory, natural-language reminders, pet mood, and an XP/achievement system."
-=======
-name = "open-llm-vtuber"
-version = "1.2.1"
-description = "Talk to any LLM with hands-free voice interaction, voice interruption, and Live2D taking face running locally across platforms"
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 license = { text = "MIT" }
@@ -60,15 +54,11 @@ dependencies = [
     "requests>=2.32.3",
     "ruamel-yaml>=0.18.10",
     "scipy>=1.14.1",
-<<<<<<< HEAD
     # 注意：sherpa-onnx 自带捆绑的 onnxruntime 运行库。
     # 1.11+ 的 wheel 请求 ORT API 28（本机构建只支持 [1, 17]），初始化 ASR 时会直接原生崩溃，
     # 因此锁定在 1.10.x。升级前务必先在本机验证 `uv run run_server.py` 能正常起服务。
     "sherpa-onnx>=1.10.39,<1.11",
     "silero-vad>=5.1.2",
-=======
-    "sherpa-onnx>=1.10.39",
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
     "soundfile>=0.12.1",
     "tomli>=2.2.1",
     "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
@@ -87,8 +77,6 @@ bilibili = [
     "Brotli~=1.1.0",
     "yarl>=1.12.0,<2.0"
 ]
-
-[project.optional-dependencies]
 dev = [
     "pre-commit>=4.1.0",
     "ruff>=0.8.6",
@@ -143,7 +131,6 @@ ai-companion-agent = { path = ".", editable = true }
 cudnn = ">=8.0,<9"
 cudatoolkit = ">=11.0,<12"
 
-<<<<<<< HEAD
 # -----------------------------------------------------------------------------
 # 构建后端
 # -----------------------------------------------------------------------------
@@ -153,11 +140,3 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/lingxi_pet"]
-=======
-[tool.ruff]
-target-version = "py310"
-
-[tool.ruff.lint]
-# Ignore E402 (module level import not at top of file) for the run_bilibili_live.py script
-per-file-ignores = { "scripts/run_bilibili_live.py" = ["E402"] }
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5

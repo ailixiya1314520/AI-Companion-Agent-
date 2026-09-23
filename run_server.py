@@ -10,7 +10,6 @@ from pathlib import Path
 import tomli
 import uvicorn
 from loguru import logger
-<<<<<<< HEAD
 
 from src.lingxi_pet.config_manager import Config, read_yaml, validate_config
 from src.lingxi_pet.desktop_awareness import (
@@ -25,24 +24,14 @@ from src.lingxi_pet.desktop_awareness import (
 from src.lingxi_pet.reminder_scheduler import get_reminder_scheduler
 from src.lingxi_pet.server import WebSocketServer
 from upgrade import select_language, sync_user_config
-=======
-from upgrade_codes.upgrade_manager import UpgradeManager
-
-from src.open_llm_vtuber.server import WebSocketServer
-from src.open_llm_vtuber.config_manager import Config, read_yaml, validate_config
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
 os.environ["HF_HOME"] = str(Path(__file__).parent / "models")
 os.environ["MODELSCOPE_CACHE"] = str(Path(__file__).parent / "models")
 
-<<<<<<< HEAD
 # The global server_instance is no longer strictly necessary for broadcasting,
 # but can be kept for other potential debugging or extension purposes.
 # We will remove the broadcast_message function as it's replaced by a better pattern.
 server_instance: WebSocketServer = None
-=======
-upgrade_manager = UpgradeManager()
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
 
 def get_version() -> str:
@@ -146,24 +135,8 @@ def parse_args():
 def run(console_log_level: str):
     global server_instance
     init_logger(console_log_level)
-<<<<<<< HEAD
     logger.info(f"AI Companion Agent, version v{get_version()}")
     init_config()
-=======
-    logger.info(f"Open-LLM-VTuber, version v{get_version()}")
-
-    # Get selected language
-    lang = upgrade_manager.lang
-
-    # Check if the frontend submodule is initialized
-    check_frontend_submodule(lang)
-
-    # Sync user config with default config
-    try:
-        upgrade_manager.sync_user_config()
-    except Exception as e:
-        logger.error(f"Error syncing user config: {e}")
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 
     # NOTE: The original atexit registration was for a static method.
     # If you need instance-specific cleanup, it should be registered after creating the instance.
@@ -178,7 +151,6 @@ def run(console_log_level: str):
 
     # Initialize the WebSocket server (synchronous part)
     server = WebSocketServer(config=config)
-<<<<<<< HEAD
     server_instance = server
 
     # Register instance-specific cleanup if needed
@@ -224,20 +196,6 @@ def run(console_log_level: str):
 
     atexit.register(_shutdown_background_services)
 
-=======
-
-    # Perform asynchronous initialization (loading context, etc.)
-    logger.info("Initializing server context...")
-    try:
-        asyncio.run(server.initialize())
-        logger.info("Server context initialized successfully.")
-    except Exception as e:
-        logger.error(f"Failed to initialize server context: {e}")
-        sys.exit(1)  # Exit if initialization fails
-
-    # Run the Uvicorn server
-    logger.info(f"Starting server on {server_config.host}:{server_config.port}")
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
     uvicorn.run(
         app=server.app,
         host=server_config.host,

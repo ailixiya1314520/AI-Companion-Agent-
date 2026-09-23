@@ -82,23 +82,12 @@ class BatchInput(BaseInput):
         texts: List of text data from different sources
         images: Optional list of images
         files: Optional list of files
-<<<<<<< HEAD:src/lingxi_pet/agent/input_types.py
         ephemeral: When True the text is an internal instruction (e.g. a
             proactive-companion prompt) and must NOT be stored into the
             conversation memory as a user message.
-=======
-        metadata: Optional dictionary of metadata flags for special inputs
-            - 'proactive_speak': Boolean flag indicating if this is a proactive speak input
-            - 'skip_memory': Boolean flag indicating if this input should be skipped in AI's internal memory
-            - 'skip_history': Boolean flag indicating if this input should be skipped in local history storage
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/input_types.py
     """
 
     texts: List[TextData]
     images: Optional[List[ImageData]] = None
     files: Optional[List[FileData]] = None
-<<<<<<< HEAD:src/lingxi_pet/agent/input_types.py
     ephemeral: bool = False
-=======
-    metadata: Optional[Dict[str, Any]] = None
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5:src/open_llm_vtuber/agent/input_types.py
