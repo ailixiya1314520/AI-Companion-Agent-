@@ -1,7 +1,8 @@
 # FILE: src/lingxi_pet/agent/tools/builtin.py
 """一些内置的、与「互动」相关的小工具。
 
-注意：天气为演示用的模拟实现，如需真实数据请替换为真实天气 API。
+天气走 Open-Meteo 免费 API（无需 API key，国内可达）：
+先地理编码拿经纬度，再查 current + 1 天预报，结果缓存 10 分钟。
 """
 
 from __future__ import annotations
@@ -11,26 +12,154 @@ import platform
 import re
 import shutil
 import subprocess
+import threading
+import time
 from typing import Literal
 from urllib.parse import quote_plus
 
 # 简单的进程内提醒列表（仅用于演示，重启后丢失）
 _REMINDERS: list[str] = []
 
+# --------------------------------------------------------------------------- #
+# 真实天气（Open-Meteo，免费无 key）                                        #
+# --------------------------------------------------------------------------- #
+_WEATHER_CACHE: dict[str, tuple[float, str]] = {}
+_WEATHER_CACHE_TTL = 600.0  # 10 分钟
+_WEATHER_LOCK = threading.Lock()
+
+# WMO weather code → 中文描述
+_WMO_CODES: dict[int, str] = {
+    0: "晴", 1: "大致晴朗", 2: "局部多云", 3: "阴",
+    45: "有雾", 48: "雾凇", 51: "小毛毛雨", 53: "毛毛雨", 55: "大毛毛雨",
+    56: "冻毛毛雨", 57: "强冻毛毛雨", 61: "小雨", 63: "中雨", 65: "大雨",
+    66: "冻雨", 67: "强冻雨", 71: "小雪", 73: "中雪", 75: "大雪",
+    77: "雪粒", 80: "小阵雨", 81: "阵雨", 82: "强阵雨",
+    85: "小阵雪", 86: "大阵雪", 95: "雷阵雨", 96: "雷阵雨伴冰雹",
+    99: "强雷阵雨伴冰雹",
+}
+
+
+def _describe_weather_code(code: int) -> str:
+    return _WMO_CODES.get(code, f"天气代码 {code}")
+
+
+def _wind_scale(kmh: float) -> str:
+    if kmh < 12:
+        return "微风"
+    if kmh < 29:
+        return "有点风"
+    if kmh < 50:
+        return "风较大"
+    return "大风"
+
+
+def _geocode(city: str) -> tuple[float, float, str] | None:
+    """中文城市名 → (纬度, 经度, 标准名)。找不到返回 None。"""
+    import httpx
+
+    url = "https://geocoding-api.open-meteo.com/v1/search"
+    resp = httpx.get(
+        url,
+        params={"name": city, "count": 1, "language": "zh", "format": "json"},
+        timeout=8.0,
+    )
+    resp.raise_for_status()
+    results = (resp.json() or {}).get("results") or []
+    if not results:
+        return None
+    first = results[0]
+    return float(first["latitude"]), float(first["longitude"]), str(first.get("name", city))
+
+
+def _fetch_weather(city: str) -> str:
+    import httpx
+
+    geo = _geocode(city)
+    if geo is None:
+        return f"没找到「{city}」这个地方，试试更常见的写法（如 北京、上海、Hangzhou）？"
+
+    lat, lon, canonical = geo
+    url = "https://api.open-meteo.com/v1/forecast"
+    resp = httpx.get(
+        url,
+        params={
+            "latitude": lat,
+            "longitude": lon,
+            "current": "temperature_2m,relative_humidity_2m,apparent_temperature,"
+            "weather_code,wind_speed_10m",
+            "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+            "timezone": "auto",
+            "forecast_days": 2,
+        },
+        timeout=10.0,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+
+    cur = data.get("current") or {}
+    daily = data.get("daily") or {}
+    temp = cur.get("temperature_2m")
+    feels = cur.get("apparent_temperature")
+    hum = cur.get("relative_humidity_2m")
+    code = int(cur.get("weather_code") or 0)
+    wind = cur.get("wind_speed_10m")
+    desc = _describe_weather_code(code)
+
+    parts = [f"{canonical}现在{desc}"]
+    if temp is not None:
+        parts.append(f"气温 {temp:.0f}℃")
+    if feels is not None and abs(feels - temp) >= 2:
+        parts.append(f"体感 {feels:.0f}℃")
+    if hum is not None:
+        parts.append(f"湿度 {hum:.0f}%")
+    if wind is not None:
+        parts.append(f"{_wind_scale(wind)}")
+    line1 = "，".join(parts) + "。"
+
+    line2 = ""
+    try:
+        tmax = (daily.get("temperature_2m_max") or [None])[0]
+        tmin = (daily.get("temperature_2m_min") or [None])[0]
+        rain = (daily.get("precipitation_probability_max") or [None])[0]
+        tips = []
+        if tmax is not None and tmin is not None:
+            tips.append(f"今天 {tmin:.0f}~{tmax:.0f}℃")
+        if rain is not None and rain >= 40:
+            tips.append(f"降水概率 {rain:.0f}%，出门记得带伞")
+        elif tmax is not None and tmax >= 33:
+            tips.append("天气挺热，注意防暑")
+        elif tmin is not None and tmin <= 3:
+            tips.append("气温偏低，多穿一点")
+        if tips:
+            line2 = "；".join(tips) + "。"
+    except Exception:  # noqa: BLE001
+        pass
+
+    return line1 + line2
+
 
 def get_weather(city: str) -> str:
-    """获取指定城市当前的天气情况。
+    """获取指定城市当前的天气情况（真实数据，Open-Meteo）。
 
     :param city: 中文城市名，例如 '北京'、'上海'、'广州'。
     """
-    # 注意：这是一个模拟函数。实际应用中请调用真实的天气 API（如 openweathermap）。
-    if "北京" in city:
-        return f"{city}现在是晴天，温度 25 摄氏度。"
-    if "上海" in city:
-        return f"{city}现在是小雨，温度 22 摄氏度，出门建议带伞。"
-    if "广州" in city:
-        return f"{city}现在是多云，温度 28 摄氏度，比较闷热。"
-    return f"抱歉，暂时无法查询'{city}'的天气（当前为演示数据）。"
+    key = city.strip()
+    if not key:
+        return "想查哪个城市的天气呀？告诉我城市名就好。"
+
+    with _WEATHER_LOCK:
+        cached = _WEATHER_CACHE.get(key)
+        if cached and time.time() - cached[0] < _WEATHER_CACHE_TTL:
+            return cached[1]
+
+    try:
+        result = _fetch_weather(key)
+    except Exception as e:  # noqa: BLE001 - 网络/解析失败不影响对话
+        return f"抱歉，暂时查不到「{key}」的天气（网络问题：{e}），一会儿再试试？"
+
+    with _WEATHER_LOCK:
+        _WEATHER_CACHE[key] = (time.time(), result)
+    return result
 
 
 def set_reminder(reminder_text: str) -> str:
@@ -652,7 +781,7 @@ from .registry import Tool  # noqa: E402  (放在末尾以避免循环导入)
 BUILTIN_TOOLS: list[Tool] = [
     Tool(
         name="get_weather",
-        description="查询指定城市当前的天气情况（演示数据）。当用户问天气时使用。",
+        description="查询指定城市当前的真实天气（气温、体感、湿度、风力、今日温度范围和降水提示）。当用户问天气时使用。",
         parameters={
             "type": "object",
             "properties": {

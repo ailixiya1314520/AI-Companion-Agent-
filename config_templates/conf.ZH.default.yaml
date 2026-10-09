@@ -72,9 +72,11 @@ character_config:
         enable_tools: False
         # 每轮对话最多允许的工具调用轮数
         max_tool_rounds: 3
-        # 工具白名单，留空 / 不写则启用全部 16 个内置工具。可选值：
+        # 工具白名单，留空 / 不写则启用全部 22 个内置工具。可选值：
         #   操作类: open_app, open_website, search_on_site, play_music,
-        #           get_weather, set_reminder, list_reminders
+        #           get_weather, set_reminder, list_reminders,
+        #           web_search, fetch_url, clipboard_read, clipboard_write,
+        #           system_information, screenshot_to_file
         #   桌面类: get_desktop_info, list_desktop_files, find_latest_file,
         #           read_desktop_text_file, open_desktop_file
         #   屏幕类: look_at_screen
@@ -83,6 +85,18 @@ character_config:
         #   - search_on_site
         #   - open_app
         #   - look_at_screen
+
+        # ===== MCP 桥接（把 mcp_servers.json 里的外部 MCP server 接进来） =====
+        # 启用后，mcp_servers.json 里声明的外部 MCP server 工具（filesystem / git /
+        # sqlite 等）和内置工具一起被调用。filesystem 等 JS server 需要 npx 在 PATH 里；
+        # Python 实现的 server 需要 uvx。
+        enable_mcp: False
+        # MCP server 白名单，留空 / 不写则启用 mcp_servers.json 里全部 server。
+        # mcp_servers:
+        #   - filesystem
+        #   - everything
+        # MCP server 配置文件路径（默认 mcp_servers.json）
+        mcp_config_path: 'mcp_servers.json'
 
       mem0_agent:
         vector_store:

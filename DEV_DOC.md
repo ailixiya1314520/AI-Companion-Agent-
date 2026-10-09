@@ -9,7 +9,25 @@
 
 ---
 
-## 最近更新摘要（2026-09-21）
+## 最近更新摘要（2026-10-09）
+
+| 类型 | 内容 |
+| --- | --- |
+| **新增** | **动作库扩容（38 个新动作）**：`live2d-models/阿米娅/motion/` 新增 `motion_Epsilon/`（15 个）与 `motion_haru/`（23 个）动作文件，按语义分配进 model3.json 动作组：Idle +4、Happy +6、Talking +8、Greeting +3、Confused +3、TapHead +2、HeadShake +2、Nod +3、Exclamation +2，并**新增 `Special` 组**（Epsilon_sp 5 个特别动作）。同组多文件 = 前端随机播放，动作丰富度 10 → 48 |
+| **修复** | **`live2d_model.py` 动作组收集升级**：`_collect_motion_groups` 从「只靠 idleMotionGroupName/tapMotions 间接探测」升级为**优先直接解析模型文件本体**（本地 `.model3.json` → `FileReferences.Motions` / `.model.json` → `motions`；远程 CDN 模型自动跳过走兜底）。修复了 `Talking`/`Exclamation` 等组不在 `available_motion_groups`、被 `ws_gateway._trigger_random_motion` 误过滤的问题 |
+| **配置** | `model_dict.json` 阿米娅：`motionMap` 新增 `special → Special` 标签（LLM 可输出 `[motion:special]` 触发）；`tapMotions` 点击池加入 Special（身体）/ Happy（摸头），丰富点击反馈 |
+| **新增** | **周报 / 回忆生成**（`weekly_report.py` + `GET/POST /api/weekly-report`）：LLM 以角色第一人称总结最近 7 天聊天，输出结构化 JSON（标题/总结/亮点/心情/印象最深的对话/下周小愿望），按周缓存到 `data/weekly_reports/`（跨周自动过期，POST 强制重新生成）；对话摘录限 300 条 / 8000 字符，LLM 超时 90s，解析失败降级纯文本；GET 只读缓存不调 LLM |
+| **新增** | **面板实时推送**（`dashboard_ws.py` + `WS /ws/dashboard`）：affinity / pet_mood / xp 三系统事件监听器 → 跨线程 `call_soon_threadsafe` → 批量广播 `{type:"batch",events:[...]}`；25s 心跳保活。前端 WS 收到事件后节流刷新（2s），**WS 在线时不轮询，掉线自动指数退避重连并回退 30s 轮询备用**（可手动关，保留 5 分钟兜底），页头显示 ● 实时推送 / ○ 轮询模式 |
+| **新增** | **对话统计 API `/api/stats`**（`conversation_stats.py`）：只读扫描 `chat_history/`，聚合消息量 / 会话数 / 连续陪伴天数（streak）/ 24h 活跃分布 / 近 30 天趋势 / 峰值时段 / 平均句长 / 初次相遇时间 |
+| **新增** | **统一状态面板 `/pet/dashboard`**（`dashboard_page.py`）：羁绊进度 / 情绪曲线 / XP 成长 / 记忆遗忘曲线 / 留存排行 / 分类分布 / 最近召回 / 提醒 / 对话统计三卡片 / 本周回忆卡片（一键生成 + 展示），一屏可视化；各卡片独立容错 |
+| **新增** | **本地图表库**：Chart.js v4.4.9 UMD（206 KB）下载到 `frontend/libs/chart.umd.js`，由 `/pet/dashboard/chart.umd.js` 用 `FileResponse` 直出 —— **不走 CDN，离线可用** |
+| **升级** | **天气工具真实化**：`builtin.py` 的 `get_weather` 从硬编码演示数据升级为 Open-Meteo 免费 API（无需 key）：中文城市名地理编码 + 实况（气温/体感/湿度/风力）+ 今日温度范围与降水提示，10 分钟缓存，网络失败优雅降级 |
+| **新增** | **6 个内置工具**（`agent/tools/network.py`）：`web_search`（DuckDuckGo 无需 key）、`fetch_url`、`clipboard_read/write`（Win/macOS/Linux 三平台）、`system_information`、`screenshot_to_file` |
+| **新增** | **MCP 桥接**（`agent/tools/mcp_bridge.py` + `BasicMemoryAgentConfig.enable_mcp/mcp_servers/mcp_config_path`）：`mcp_servers.json` 里声明的外部 MCP server 工具合入 ToolRegistry，懒启动、白名单、内置工具优先 |
+| **REST API** | 新增 `/api/stats`、`/api/weekly-report` (GET/POST)、`/ws/dashboard`、`/pet/dashboard`、`/pet/dashboard/chart.umd.js` |
+| **测试** | 动作链路 48 文件存在性 + JSON 合法性 + 11 组收集 + tag 解析断言全过；周报对真实 LLM 端到端验证通过；WS hello/心跳验证通过；天气/统计对真实数据验证通过 |
+
+## 历史更新摘要（2026-09-21）
 
 | 类型 | 内容 |
 | --- | --- |

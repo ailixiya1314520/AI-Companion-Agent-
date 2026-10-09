@@ -7,11 +7,12 @@ from .agents.basic_memory_agent import BasicMemoryAgent
 from .agents.hume_ai import HumeAIAgent
 from .stateless_llm_factory import LLMFactory as StatelessLLMFactory
 from .tools import build_default_registry
+from .tools.mcp_bridge import MCPToolBridge
 
 
 class AgentFactory:
     @staticmethod
-    def create_agent(
+    async def create_agent(
         conversation_agent_choice: str,
         agent_settings: dict,
         llm_configs: dict,
@@ -59,16 +60,41 @@ class AgentFactory:
 
             # 按需构建工具注册表（桌面查看、天气、提醒等）
             tool_registry = None
+            mcp_bridge: MCPToolBridge | None = None
             if basic_memory_settings.get("enable_tools", False):
                 tool_registry = build_default_registry(
                     basic_memory_settings.get("tools")
                 )
+
+                # MCP 桥接：把 mcp_servers.json 里的外部工具合进注册表
+                if basic_memory_settings.get("enable_mcp", False):
+                    try:
+                        mcp_bridge = MCPToolBridge(
+                            config_path=basic_memory_settings.get(
+                                "mcp_config_path", "mcp_servers.json"
+                            ),
+                            enabled_servers=basic_memory_settings.get("mcp_servers"),
+                            enabled=True,
+                        )
+                        mcp_registry = await mcp_bridge.build_registry()
+                        if mcp_registry.all():
+                            mcp_bridge.merge_into(tool_registry, mcp_registry)
+                            logger.info(
+                                f"MCP bridge added {len(mcp_registry.all())} tools"
+                            )
+                        else:
+                            logger.warning(
+                                "MCP bridge: no tools were loaded (check mcp_servers.json)"
+                            )
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning(f"MCP bridge failed to start: {e}")
+
                 logger.info(
                     f"Tools enabled for basic_memory_agent: {tool_registry.names()}"
                 )
 
             # Create the agent with the LLM and live2d_model
-            return BasicMemoryAgent(
+            agent = BasicMemoryAgent(
                 llm=llm,
                 system=system_prompt,
                 live2d_model=live2d_model,
@@ -82,6 +108,10 @@ class AgentFactory:
                 tool_registry=tool_registry,
                 max_tool_rounds=basic_memory_settings.get("max_tool_rounds", 3),
             )
+            # 让 agent 持有 bridge，方便 close 时释放 MCPClient
+            if mcp_bridge is not None:
+                agent._mcp_bridge = mcp_bridge  # type: ignore[attr-defined]
+            return agent
 
         elif conversation_agent_choice == "mem0_agent":
             from .agents.mem0_llm import LLM as Mem0LLM

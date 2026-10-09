@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import numpy as np
 from fastapi import APIRouter, Body, File, Response, UploadFile, WebSocket
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from loguru import logger
 from starlette.websockets import WebSocketDisconnect
 
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 from .affinity import get_affinity_manager
 from .bond_behavior import get_behavior, pick_tap_reaction
+from .dashboard_page import DASHBOARD_PAGE
 from .desktop_awareness import get_desktop_snapshot
 from .language_settings import (
     describe_engines,
@@ -27,10 +28,13 @@ from .language_settings import (
     update_settings,
 )
 from .memory_core import get_long_term_manager
+from .conversation_stats import build_stats
+from .dashboard_ws import dashboard_ws_endpoint
 from .personality_loop import get_personality_loop
 from .pet_mood import get_pet_mood_machine
 from .reminder_scheduler import get_reminder_scheduler, parse_natural_reminder
 from .runtime_context import RuntimeContext
+from .weekly_report import generate_weekly_report, load_weekly_report, week_snapshot
 from .ws_gateway import WsGateway
 from .xp_system import get_xp_system
 
@@ -2497,6 +2501,23 @@ def create_routes(
         """独立聊天窗（对话框脱离桌宠应用后的落点）。"""
         return HTMLResponse(content=PET_CHAT_PAGE)
 
+    @router.get("/pet/dashboard", response_class=HTMLResponse)
+    async def desktop_pet_dashboard_page():
+        """统一状态面板：羁绊 / 情绪 / XP / 记忆遗忘曲线 / 人格 / 提醒一屏可视化。
+
+        页面自包含（dashboard_page.py 里的 HTML 字符串），数据全部来自
+        已有的 /api/* 接口；图表库走下面的本地静态路由，离线可用。
+        """
+        return HTMLResponse(content=DASHBOARD_PAGE)
+
+    @router.get("/pet/dashboard/chart.umd.js")
+    async def dashboard_chart_lib():
+        """面板用的 Chart.js v4（本地 frontend/libs/chart.umd.js，不走 CDN）。"""
+        path = os.path.join("frontend", "libs", "chart.umd.js")
+        if not os.path.isfile(path):
+            return Response(status_code=404)
+        return FileResponse(path, media_type="application/javascript")
+
     def _pick_persona_id(
         persona_id: Optional[str] = None, legacy: Optional[str] = None
     ) -> Optional[str]:
@@ -2761,6 +2782,47 @@ def create_routes(
     # ------------------------------------------------------------------ #
     # 人格快照：羁绊 / 情绪曲线 / 心阁留存（可视化面板用）                #
     # ------------------------------------------------------------------ #
+    @router.get("/api/stats")
+    async def get_conversation_stats(
+        persona_id: Optional[str] = None, conf_uid: Optional[str] = None
+    ):
+        """对话统计：消息量 / 会话数 / 连续陪伴天数 / 24h 活跃分布 / 近 30 天趋势。
+
+        只读扫描 ``chat_history/<uid>/*.json``，供状态面板「对话统计」卡片使用。
+        """
+        character_config = default_context_cache.character_config
+        uid = _pick_persona_id(persona_id, conf_uid) or character_config.persona_id
+        return build_stats(uid)
+
+    @router.get("/api/weekly-report")
+    async def get_weekly_report(
+        persona_id: Optional[str] = None, conf_uid: Optional[str] = None
+    ):
+        """本周回忆周报（读缓存，不调 LLM）。"""
+        character_config = default_context_cache.character_config
+        uid = _pick_persona_id(persona_id, conf_uid) or character_config.persona_id
+        cached = load_weekly_report(uid)
+        # 缓存未命中时附带本周快照（消息量），前端好显示「可生成」
+        if not cached.get("ok"):
+            cached["snapshot"] = week_snapshot(uid)
+        return cached
+
+    @router.post("/api/weekly-report")
+    async def create_weekly_report(
+        persona_id: Optional[str] = None, conf_uid: Optional[str] = None
+    ):
+        """生成（重新生成）本周回忆周报 —— 会调用一次 LLM，可能要等几秒。"""
+        character_config = default_context_cache.character_config
+        uid = _pick_persona_id(persona_id, conf_uid) or character_config.persona_id
+        return await generate_weekly_report(
+            uid, character_config, force=True
+        )
+
+    @router.websocket("/ws/dashboard")
+    async def websocket_dashboard_endpoint(websocket: WebSocket):
+        """状态面板的实时推送通道：affinity / mood / xp 事件 → WS 广播。"""
+        await dashboard_ws_endpoint(websocket)
+
     @router.get("/api/personality")
     async def get_personality(
         persona_id: Optional[str] = None, conf_uid: Optional[str] = None

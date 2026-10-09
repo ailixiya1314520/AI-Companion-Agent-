@@ -91,7 +91,9 @@ class Live2dModel:
             [f"[motion:{key}]" for key in self.motion_map.keys()]
         )
         # 该模型在 model.json 里实际存在的动作组名集合（用于合法性校验）
-        self.available_motion_groups: set = self._collect_motion_groups(self.model_info)
+        self.available_motion_groups: set = self._collect_motion_groups(
+            self.model_info, loader=self._load_file_content
+        )
 
     def _load_file_content(self, file_path: str) -> str:
         """Load the content of a file with robust encoding handling."""
@@ -245,20 +247,55 @@ class Live2dModel:
     # ====================================================================
 
     @staticmethod
-    def _collect_motion_groups(model_info: dict) -> set:
+    def _collect_motion_groups(model_info: dict, loader=None) -> set:
         """从 model_info 里收集所有「模型实际拥有」的动作组名。
 
-        支持 Cubism 2（``model.json`` 的 ``motions`` 字典）和 Cubism 3
-        （通过 ``idleMotionGroupName`` / ``tapMotions`` 间接探测）。
+        收集顺序（后者只是兜底）：
+
+        1. **模型文件本体**（优先，最准确）：
+           - Cubism 3 ``.model3.json`` → ``FileReferences.Motions`` 的全部组名；
+           - Cubism 2 ``.model.json`` → ``motions`` 字典的全部组名。
+           仅当 ``url`` 是本地路径（``/live2d-models/...``）时读取；
+           远程 CDN 模型跳过（避免启动时发网络请求）。
+        2. **model_dict.json 间接探测**（兜底）：``idleMotionGroupName`` /
+           ``tapMotions`` —— 老的 Cubism 3 行为，模型文件读不到时仍然生效。
+
+        ``loader`` 是可选的文件读取函数（编码鲁棒），由实例调用时传入。
         """
         groups: set = set()
         if not model_info:
             return groups
-        # Cubism 2 model.json: {"motions": {"group1": [...], ...}}
+
+        # ---- 1) 读模型文件本体（本地模型优先）----
+        url = str(model_info.get("url") or "").strip()
+        if url and not url.startswith(("http://", "https://")) and loader:
+            # "/live2d-models/<model>/<file>.model3.json" → 工作区相对路径
+            local_path = url.lstrip("/")
+            try:
+                data = json.loads(loader(local_path))
+                if isinstance(data, dict):
+                    if local_path.endswith(".model3.json"):
+                        # Cubism 3: {"FileReferences": {"Motions": {group: [...]}}}
+                        motions_v3 = (
+                            (data.get("FileReferences") or {}).get("Motions") or {}
+                        )
+                        if isinstance(motions_v3, dict):
+                            groups.update(str(k) for k in motions_v3.keys())
+                    elif local_path.endswith(".model.json"):
+                        # Cubism 2: {"motions": {group: [...]}}
+                        motions_v2 = data.get("motions") or {}
+                        if isinstance(motions_v2, dict):
+                            groups.update(str(k) for k in motions_v2.keys())
+            except FileNotFoundError:
+                logger.debug(f"motion groups: 模型文件不存在，走兜底探测: {local_path}")
+            except (json.JSONDecodeError, UnicodeError, OSError) as e:
+                logger.debug(f"motion groups: 解析模型文件失败({e})，走兜底探测: {local_path}")
+
+        # ---- 2) model_dict.json 间接探测（兜底 / 补充）----
+        # Cubism 2 model_dict 内联: {"motions": {"group1": [...], ...}}
         motions_v2 = model_info.get("motions") or {}
         if isinstance(motions_v2, dict):
             groups.update(str(k) for k in motions_v2.keys())
-        # Cubism 3: 通过 model_dict.json 的 idleMotionGroupName / tapMotions 探测
         idle = model_info.get("idleMotionGroupName")
         if idle:
             groups.add(str(idle))

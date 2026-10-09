@@ -36,6 +36,10 @@ class BasicMemoryAgentConfig(I18nMixin, BaseModel):
     enable_tools: Optional[bool] = Field(False, alias="enable_tools")
     tools: Optional[List[str]] = Field(None, alias="tools")
     max_tool_rounds: Optional[int] = Field(3, alias="max_tool_rounds")
+    # ----- MCP bridge (optional) -----
+    enable_mcp: Optional[bool] = Field(False, alias="enable_mcp")
+    mcp_servers: Optional[List[str]] = Field(None, alias="mcp_servers")
+    mcp_config_path: Optional[str] = Field("mcp_servers.json", alias="mcp_config_path")
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
         "llm_provider": Description(
             en="LLM provider to use for this agent",
@@ -60,6 +64,18 @@ class BasicMemoryAgentConfig(I18nMixin, BaseModel):
         "max_tool_rounds": Description(
             en="Maximum number of tool-calling rounds per user turn (default: 3)",
             zh="每轮对话最多允许的工具调用轮数（默认：3）",
+        ),
+        "enable_mcp": Description(
+            en="Enable MCP bridge so external MCP servers defined in mcp_servers.json become callable alongside built-in tools (default: False)",
+            zh="是否启用 MCP 桥接，让 mcp_servers.json 里声明的外部 MCP server 工具和内置工具一起被调用（默认：False）",
+        ),
+        "mcp_servers": Description(
+            en="Whitelist of MCP server names to enable. Leave empty/None to enable all servers declared in mcp_servers.json",
+            zh="要启用的 MCP server 名白名单，留空则启用 mcp_servers.json 里全部 server",
+        ),
+        "mcp_config_path": Description(
+            en="Path to the MCP server config JSON (default: mcp_servers.json)",
+            zh="MCP server 配置文件路径（默认：mcp_servers.json）",
         ),
     }
 

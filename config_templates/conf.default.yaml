@@ -73,9 +73,11 @@ character_config:
         enable_tools: False
         # Maximum number of tool-calling rounds per user turn
         max_tool_rounds: 3
-        # Whitelist of tool names. Leave empty / omit to enable all 16 built-in tools:
+        # Whitelist of tool names. Leave empty / omit to enable all 22 built-in tools:
         #   actions: open_app, open_website, search_on_site, play_music,
-        #            get_weather, set_reminder, list_reminders
+        #            get_weather, set_reminder, list_reminders,
+        #            web_search, fetch_url, clipboard_read, clipboard_write,
+        #            system_information, screenshot_to_file
         #   desktop: get_desktop_info, list_desktop_files, find_latest_file,
         #            read_desktop_text_file, open_desktop_file
         #   screen:  look_at_screen
@@ -84,6 +86,20 @@ character_config:
         #   - search_on_site
         #   - open_app
         #   - look_at_screen
+
+        # ===== MCP bridge (external MCP servers from mcp_servers.json) =====
+        # When enabled, external MCP servers declared in mcp_servers.json become
+        # callable alongside the built-in tools (filesystem / git / sqlite, etc).
+        # The first server listed in mcp_servers.json (filesystem) etc. requires
+        # `npx` on PATH; `uvx` for Python-based MCP servers.
+        enable_mcp: False
+        # Whitelist of MCP server names. Leave empty / omit to enable every
+        # server declared in mcp_servers.json.
+        # mcp_servers:
+        #   - filesystem
+        #   - everything
+        # Path to the MCP server config JSON (default: mcp_servers.json)
+        mcp_config_path: 'mcp_servers.json'
 
       mem0_agent:
         vector_store:

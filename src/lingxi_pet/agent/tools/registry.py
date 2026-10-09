@@ -111,10 +111,17 @@ def build_default_registry(enabled: Optional[List[str]] = None) -> ToolRegistry:
         DESKTOP_TOOLS,
     )
     from .memory import MEMORY_TOOLS
+    from .network import NETWORK_TOOLS
     from .vision import VISION_TOOLS
 
     registry = ToolRegistry(
-        [*DESKTOP_TOOLS, *BUILTIN_TOOLS, *VISION_TOOLS, *MEMORY_TOOLS]
+        [
+            *DESKTOP_TOOLS,
+            *BUILTIN_TOOLS,
+            *VISION_TOOLS,
+            *NETWORK_TOOLS,
+            *MEMORY_TOOLS,
+        ]
     )
     return registry.subset(enabled)
 
