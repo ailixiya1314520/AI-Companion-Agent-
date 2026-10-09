@@ -44,6 +44,19 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from loguru import logger
 
+from .memory_decay import (
+    DecayModel,
+    curve_for_model,
+    effective_weight,
+    is_forgettable,
+    retention,
+)
+from .memory_decay import (
+    explain as explain_decay,
+)
+from .memory_decay import (
+    summarize as summarize_decay,
+)
 from .utils.state_dir import resolve_state_dir
 
 # 「心阁」状态目录：项目根/memory_vault（旧版 long_term_memory 会自动迁移过来）
@@ -133,7 +146,13 @@ class MemoryFact:
         )
 
     # --------------------------------------------------------- 召回打分
-    def score_against(self, query_tokens: Iterable[str]) -> float:
+    def score_against(
+        self,
+        query_tokens: Iterable[str],
+        *,
+        decay_model: Optional[DecayModel] = None,
+        now: Optional[datetime] = None,
+    ) -> float:
         """关键词 overlap 评分，越高越相关。
 
         加分项：
@@ -141,6 +160,8 @@ class MemoryFact:
         - 命中 query token → 每个 +1
         - 类别权重：identity / preference 略高
         - 调取热度：每次命中 ``weight`` 自增 0.05（封顶 2.0）
+        - 遗忘曲线：``decay_model`` 不为空时再乘留存率，
+          久未提起的琐事会被自然压下去（见 :mod:`memory_decay`）
         """
         query_set = set(query_tokens)
         if not query_set:
@@ -158,6 +179,8 @@ class MemoryFact:
                 score += 1.0
         score += _CATEGORY_RANK.get(self.category, 0) * 0.05
         score *= max(0.5, min(self.weight, 2.0))
+        if decay_model is not None and decay_model.enabled:
+            score *= retention(self, decay_model, now)
         return score
 
 
@@ -278,9 +301,12 @@ class MemoryCore:
                 self.schedule_save()
                 return fact
 
-        # 超上限：按 weight 升序淘汰最低权重的（且最近 hit 过的优先保留）
+        # 超上限：按「有效权重」升序淘汰 —— 先淘汰又轻又久没被想起的
         if len(self._facts) >= max_facts:
-            self._facts.sort(key=lambda f: (f.weight, f.hits))
+            model = self.decay_model()
+            self._facts.sort(
+                key=lambda f: (effective_weight(f, model), f.hits, f.added_at)
+            )
             self._facts.pop(0)
 
         fact = MemoryFact(text=text, category=category, weight=float(weight))
@@ -297,11 +323,98 @@ class MemoryCore:
             return True
         return False
 
+    # ------------------------------------------------------------ 衰减
+    def decay_model(self) -> DecayModel:
+        """当前配置对应的遗忘曲线参数（每次读取，支持热切换配置）。"""
+        return DecayModel.from_config(self._config)
+
+    def consolidate(self, *, dry_run: bool = False) -> Dict[str, Any]:
+        """「梳理心阁」：把已经淡忘且从未被召回过的记忆清出去。
+
+        判定条件由 :func:`memory_decay.is_forgettable` 给出：
+        **从未召回** + **静置超过 forget_min_age_days** + **有效权重低于阈值**。
+        被用过的事实一律保留，避免把「用户真正在意的东西」当噪声删掉。
+
+        Returns:
+            报表 ``{scanned, forgotten, kept, ...}``；``dry_run=True`` 只统计不删。
+        """
+        self.load()
+        model = self.decay_model()
+        victims = [f for f in self._facts if is_forgettable(f, model)]
+        if victims and not dry_run:
+            victim_ids = {f.id for f in victims}
+            self._facts = [f for f in self._facts if f.id not in victim_ids]
+            self.save()
+        report = {
+            "backend": "keyword",
+            "scanned": len(self._facts) + (len(victims) if not dry_run else 0),
+            "forgotten": len(victims),
+            "kept": len(self._facts),
+            "dry_run": dry_run,
+            "forgotten_ids": [f.id for f in victims],
+            "model": model.to_dict(),
+        }
+        logger.info(
+            f"memory consolidate({self.persona_id}): scanned={report['scanned']} "
+            f"forgotten={report['forgotten']} dry_run={dry_run}"
+        )
+        return report
+
+    def decay_snapshot(self, limit: int = 20) -> Dict[str, Any]:
+        """按有效权重排序的记忆列表 + 衰减解释 + 参考曲线（可视化面板用）。"""
+        self.load()
+        model = self.decay_model()
+        ordered = sorted(
+            self._facts, key=lambda f: effective_weight(f, model), reverse=True
+        )[: max(1, min(200, int(limit or 20)))]
+        items: List[Dict[str, Any]] = []
+        for fact in ordered:
+            item = fact.to_dict()
+            item["decay"] = explain_decay(fact, model)
+            items.append(item)
+        return {
+            "backend": "keyword",
+            "model": model.to_dict(),
+            "summary": summarize_decay([i["decay"] for i in items]),
+            "curve": curve_for_model(model),
+            "facts": items,
+        }
+
     # ------------------------------------------------------------ 检索
+    def _rank(
+        self,
+        q_tokens: List[str],
+        *,
+        min_score: float,
+        model: Optional[DecayModel],
+    ) -> List[tuple]:
+        """按 (score, fact) 降序返回所有候选；``search`` 与 ``search_explain`` 共用。"""
+        scored: List[tuple] = []
+        for fact in self._facts:
+            s = fact.score_against(q_tokens, decay_model=model)
+            if s >= min_score:
+                scored.append((s, fact))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return scored
+
+    def _bump_hits(self, facts: List[MemoryFact]) -> None:
+        """命中加权重，刷新 last_hit_at（= 间隔重复里的「复习一次」）。"""
+        now = _iso(_now())
+        for fact in facts:
+            fact.hits += 1
+            fact.weight = min(2.0, fact.weight + 0.05)
+            fact.last_hit_at = now
+        self.schedule_save()
+
     def search(
-        self, query: str, top_k: Optional[int] = None, min_score: float = 1.0
+        self,
+        query: str,
+        top_k: Optional[int] = None,
+        min_score: float = 1.0,
+        *,
+        apply_decay: bool = True,
     ) -> List[MemoryFact]:
-        """返回与 query 相关的 top-k 事实（关键词 overlap）。"""
+        """返回与 query 相关的 top-k 事实（关键词 overlap + 遗忘曲线）。"""
         self.load()
         top_k = self._clamp(
             int(
@@ -314,23 +427,60 @@ class MemoryCore:
         if not q_tokens:
             return []
 
-        scored: List[tuple] = []
-        for fact in self._facts:
-            s = fact.score_against(q_tokens)
-            if s >= min_score:
-                scored.append((s, fact))
-        scored.sort(key=lambda x: x[0], reverse=True)
+        model = self.decay_model() if apply_decay else None
+        scored = self._rank(q_tokens, min_score=min_score, model=model)
 
         results = [fact for _, fact in scored[:top_k]]
         if results:
-            # 命中加权重，刷新 last_hit_at
-            now = _iso(_now())
-            for fact in results:
-                fact.hits += 1
-                fact.weight = min(2.0, fact.weight + 0.05)
-                fact.last_hit_at = now
-            self.schedule_save()
+            self._bump_hits(results)
         return results
+
+    def search_explain(
+        self, query: str, top_k: Optional[int] = None, min_score: float = 1.0
+    ) -> Dict[str, Any]:
+        """带「召回来源 / 打分明细」的检索，供面板调试权重。
+
+        keyword 后端只有一个通道，但返回结构与
+        :meth:`HybridMemory.search_explain` 完全一致，
+        面板不需要区分当前用的是哪个后端。
+        """
+        self.load()
+        model = self.decay_model()
+        q_tokens = _tokenize(query)
+        detail: List[Dict[str, Any]] = []
+        if q_tokens:
+            scored = self._rank(q_tokens, min_score=min_score, model=model)
+            for rank, (score, fact) in enumerate(scored[:50], start=1):
+                detail.append(
+                    {
+                        "id": fact.id,
+                        "category": fact.category,
+                        "text": fact.text,
+                        "added_at": fact.added_at,
+                        "hits": fact.hits,
+                        "score": round(float(score), 4),
+                        "provenance": {
+                            "channels": ["keyword"],
+                            "keyword_rank": rank,
+                            "rrf": None,
+                            "decay": explain_decay(fact, model),
+                        },
+                    }
+                )
+        top = self._clamp(
+            int(
+                top_k if top_k is not None else getattr(self._config, "recall_top_k", 8)
+            ),
+            1,
+            50,
+        )
+        return {
+            "backend": "keyword",
+            "query": query,
+            "channels": {"keyword": len(detail)},
+            "results": detail[:top],
+            "model": model.to_dict(),
+        }
 
     # ------------------------------------------------------------ 序列化
     def to_prompt(self, facts: List[MemoryFact], max_chars: int = 1200) -> str:
@@ -348,13 +498,22 @@ class MemoryCore:
             text = text[: max_chars - 3] + "..."
         return text
 
-    def snapshot(self) -> Dict[str, Any]:
+    def snapshot(self, *, with_decay: bool = True) -> Dict[str, Any]:
         self.load()
+        model = self.decay_model()
+        facts: List[Dict[str, Any]] = []
+        for fact in self._facts[-20:]:
+            item = fact.to_dict()
+            if with_decay:
+                item["decay"] = explain_decay(fact, model)
+            facts.append(item)
         return {
             "persona_id": self.persona_id,
             "count": len(self._facts),
-            "facts": [fact.to_dict() for fact in self._facts[-20:]],
+            "facts": facts,
             "path": self._path,
+            "backend": "keyword",
+            "decay_model": model.to_dict(),
         }
 
 

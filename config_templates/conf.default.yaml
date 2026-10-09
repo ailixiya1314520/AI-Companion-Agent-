@@ -566,6 +566,10 @@ character_config:
     max_decay: 5 # Maximum lost at once by absence
     positive_keywords: ["thank you", "thanks", "love you", "good job", "so cute", "awesome", "miss you", "hug"]
     negative_keywords: ["hate you", "shut up", "annoying", "boring", "stupid", "go away"]
+    # Bond behavior packs: turn "tier -> tone" into "tier -> behaviour".
+    # When enabled each affinity tier gets its own address style, proactive topic
+    # pool, tap reactions and Live2D motion bias (see bond_behavior.py).
+    behavior_packs: True
 
   memory_config:
     enabled: True # Enable the cross-session long-term memory
@@ -576,6 +580,17 @@ character_config:
     keep_recent_on_empty: True # When no fact matches, still include the most recent ones
     prompt_max_chars: 1200 # Max length of the long-term memory prompt fragment
     rrf_k0: 60 # RRF constant for hybrid backend (Cormack 2009 default)
+    # ---- Forgetting curve (Ebbinghaus + spaced repetition) ----
+    # effective_weight = base_weight * retention
+    #   retention = floor + (1-floor) * 0.5 ^ (idle_days / effective_half_life)
+    #   effective_half_life = half_life_days * (1 + consolidation_bonus * hits)
+    decay_enabled: True # Turn off to restore the old "weight only grows" behaviour
+    decay_half_life_days: 30.0 # A never-recalled fact loses half its retention every 30 days
+    decay_floor: 0.25 # Retention floor: old facts fade but never reach zero
+    consolidation_bonus: 0.5 # Each successful recall (= a review) extends the half-life by 50%
+    max_consolidation_multiplier: 4.0 # Cap so old memories cannot dominate forever
+    forget_threshold: 0.3 # Effective weight below this may be pruned (must exceed decay_floor)
+    forget_min_age_days: 30.0 # A never-recalled fact must be at least this old to be pruned
     embedding_model: "all-MiniLM-L6-v2" # sentence-transformers model for backend=hybrid
     max_embed_facts: 500 # Cap facts encoded into embeddings per query
 

@@ -570,12 +570,16 @@ character_config:
     max_decay: 5 # 单次因长期不聊天最多扣除多少
     positive_keywords: ["谢谢", "喜欢你", "爱你", "辛苦了", "好可爱", "真棒", "厉害", "陪你", "抱抱", "乖"]
     negative_keywords: ["讨厌", "滚", "闭嘴", "烦人", "笨蛋", "无聊", "不想理你"]
+    # 档位行为包：把「档位 → 语气」扩展为「档位 → 行为」。
+    # 开启后不同亲密度会使用不同的称呼方式、主动话题池、摸头反馈与 Live2D 动作偏好，
+    # 关掉则退回「只用一句话描述语气」的旧行为。行为包定义见 bond_behavior.py。
+    behavior_packs: True
 
   # =================== 陪伴功能：长期记忆 ===================
 
   # 跨会话记住用户说过的事实 / 偏好 / 关系 / 待办，每轮自动召回注入提示词。
   # 状态文件保存在项目根目录的 memory_vault/<persona_id>.json，可直接删除来清空。
-  # 详细工作原理见 DEV_DOC.md 第 6 章。
+  # 详细工作原理见 docs/architecture.md。
   memory_config:
     enabled: True # 是否启用长期记忆
     backend: "keyword" # keyword(零依赖) / fts5(SQLite FTS5) / hybrid(FTS5+向量+RRF)
@@ -587,6 +591,18 @@ character_config:
     rrf_k0: 60 # RRF 融合常数（仅 backend=hybrid 生效，Cormack 2009 默认）
     embedding_model: "all-MiniLM-L6-v2" # sentence-transformers 模型（仅 hybrid 生效）
     max_embed_facts: 500 # 向量召回时编码的最大事实数
+
+    # ---- 遗忘曲线（Ebbinghaus + 间隔重复）：久未提起的记忆自然淡出 ----
+    # 有效权重 = 基础权重 × 留存率
+    #   留存率 = floor + (1-floor) × 0.5 ^ (静置天数 / 有效半衰期)
+    #   有效半衰期 = half_life_days × (1 + consolidation_bonus × 命中次数)
+    decay_enabled: True # 关掉后退回「权重只增不减」的旧行为
+    decay_half_life_days: 30.0 # 从没被想起过的事实，每 30 天留存率减半
+    decay_floor: 0.25 # 留存率下限：再久远也不会归零，只是压不过近期话题
+    consolidation_bonus: 0.5 # 每次成功召回（=复习一次）使半衰期延长 50%
+    max_consolidation_multiplier: 4.0 # 巩固倍数上限，避免老记忆永久占榜
+    forget_threshold: 0.3 # 有效权重低于此值可被清理（必须 > decay_floor 才有意义）
+    forget_min_age_days: 30.0 # 未被召回的记忆至少静置这么多天才允许清理
 
   # =================== 陪伴功能：桌面感知 ===================
 

@@ -163,6 +163,9 @@ class AffinityConfig(I18nMixin, BaseModel):
         default_factory=lambda: list(DEFAULT_NEGATIVE_KEYWORDS),
         alias="negative_keywords",
     )
+    # 档位行为包（bond_behavior）：把「档位 → 语气」扩展为「档位 → 行为」，
+    # 影响称呼方式、主动话题池与摸头/戳身体的动作偏好
+    behavior_packs: bool = Field(True, alias="behavior_packs")
 
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
         "enabled": Description(
@@ -211,6 +214,10 @@ class AffinityConfig(I18nMixin, BaseModel):
         "negative_keywords": Description(
             en="Keywords that lower the affinity", zh="会降低好感度的关键词"
         ),
+        "behavior_packs": Description(
+            en="Enable one behavior pack per affinity tier: address style, proactive topic pool, tap reactions and Live2D motion bias (default: True)",
+            zh="是否启用档位行为包：不同亲密度使用不同称呼、主动话题池、摸头反馈与动作偏好（默认：True）",
+        ),
     }
 
 
@@ -236,6 +243,24 @@ class MemoryConfig(I18nMixin, BaseModel):
     embedding_model: str = Field("all-MiniLM-L6-v2", alias="embedding_model")
     # 向量检索时最多给多少条事实算 embedding（避免冷启动全表扫）
     max_embed_facts: int = Field(500, alias="max_embed_facts")
+
+    # ---- 遗忘曲线（memory_decay）：久未提起的事实自然淡出 ----
+    #: 是否启用衰减；关掉后退回「权重单调递增」的旧行为
+    decay_enabled: bool = Field(True, alias="decay_enabled")
+    #: 从没被想起过的事实，每过这么久留存率减半
+    decay_half_life_days: float = Field(30.0, alias="decay_half_life_days")
+    #: 留存率下限（再久远也不会归零，只是压不过近期话题）
+    decay_floor: float = Field(0.25, alias="decay_floor")
+    #: 每次成功召回 = 复习一次，半衰期延长这么多倍
+    consolidation_bonus: float = Field(0.5, alias="consolidation_bonus")
+    #: 巩固倍数的上限（防止老记忆永生）
+    max_consolidation_multiplier: float = Field(
+        4.0, alias="max_consolidation_multiplier"
+    )
+    #: 有效权重低于此值 → 可被「梳理心阁」清掉（需 > decay_floor 才有意义）
+    forget_threshold: float = Field(0.3, alias="forget_threshold")
+    #: 至少静置这么多天才允许被清理
+    forget_min_age_days: float = Field(30.0, alias="forget_min_age_days")
 
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
         "enabled": Description(
@@ -277,6 +302,34 @@ class MemoryConfig(I18nMixin, BaseModel):
         "max_embed_facts": Description(
             en="Maximum number of facts to embed (avoid full-table scan on cold start). Default: 500",
             zh="参与向量检索的事实数上限，避免对整个事实表全表算 embedding。默认 500",
+        ),
+        "decay_enabled": Description(
+            en="Enable the Ebbinghaus-style decay curve so stale facts fade out (default: True)",
+            zh="是否启用遗忘曲线，让久未提起的记忆自然淡出（默认：True）",
+        ),
+        "decay_half_life_days": Description(
+            en="Half-life (in days) of a fact that is never recalled (default: 30)",
+            zh="从未被想起过的事实，每过多少天留存率减半（默认：30）",
+        ),
+        "decay_floor": Description(
+            en="Lower bound of retention; old facts fade but never disappear (default: 0.25)",
+            zh="留存率下限，再久远的记忆也不会归零（默认：0.25）",
+        ),
+        "consolidation_bonus": Description(
+            en="Every successful recall lengthens the half-life by this factor (default: 0.5)",
+            zh="每次成功召回（= 复习一次）让半衰期延长的比例（默认：0.5）",
+        ),
+        "max_consolidation_multiplier": Description(
+            en="Upper bound of the consolidation multiplier (default: 4.0)",
+            zh="巩固倍数上限，避免老记忆永久占榜（默认：4.0）",
+        ),
+        "forget_threshold": Description(
+            en="Facts whose effective weight drops below this may be pruned (must exceed decay_floor). Default: 0.3",
+            zh="有效权重低于此值的记忆可被清理（必须大于 decay_floor 才有意义）。默认 0.3",
+        ),
+        "forget_min_age_days": Description(
+            en="Minimum age (days) before a never-recalled fact can be pruned (default: 30)",
+            zh="从未被召回的事实至少要静置多少天才允许清理（默认：30）",
         ),
     }
 

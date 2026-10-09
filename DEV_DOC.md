@@ -1270,3 +1270,101 @@ Anthropic 均跟进），是当前 LLM ↔ 工具集成的事实标准。两条�
 - `OpenLLMVTuberPlugin/`（Unreal 插件）保持不变 —— 它的模块名与 UE 资源引用强绑定，
   改动成本远高于收益，且属于可选集成；
 - README 与 `pyproject.toml` 中保留对上游的致谢与 `Upstream` 链接（MIT 许可要求）。
+
+---
+
+## 7. 让「陪伴」真正运转起来：遗忘曲线 / 档位行为包 / 人格快照
+
+**动机**：第 6 章把「皮」换成了自己的（命名体系、文档、概念），但五个子系统之间
+仍然偏「各自为政」：记忆只会越堆越多、羁绊升级只有提示词里换一行字、
+用户完全看不到角色身上发生了什么。这一章解决这三件事。
+
+### 7.1 遗忘曲线与巩固（`memory_decay.py`）
+
+**问题**：`MemoryFact.weight` 只增不减，于是「上个月说过的琐事」和「昨天刚说的心事」
+在检索里等价；被误召回几次的噪声因为 `hits` 涨了，永远掉不下去。
+
+**做法**：新增纯函数模块 `memory_decay.py`，把记忆分成「基础权重」与「留存率」两件事：
+
+```
+有效权重   = 基础权重 × 留存率
+留存率     = floor + (1 - floor) × 0.5 ^ (静置天数 / 有效半衰期)
+有效半衰期 = half_life_days × (1 + consolidation_bonus × 命中次数)   # 封顶 max_consolidation_multiplier
+```
+
+三个设计取舍值得记录：
+
+1. **不新增持久化字段**：静置天数从 `last_hit_at`（没命中过则 `added_at`）实时算出，
+   因此**老数据文件直接可用**，不需要任何迁移；
+2. **需要一个下限**：`floor` 默认 0.25。陪伴场景里「她记得我小时候养过猫」本身有价值，
+   只是不该压过近期话题 —— 所以衰减是**排序惩罚**而不是删除；
+3. **`forget_threshold` 必须大于 `floor`**：因为 `有效权重 ≥ weight × floor`，
+   如果阈值比下限还低，就永远不会有任何记忆够资格被清理（第一版默认 0.18 就是这么翻车的，
+   测试里 `is_forgettable(365 天)` 一直是 `False` 才暴露出来）。现在默认
+   `floor=0.25 / threshold=0.3`，等效效果是「从未被想起、又静置约四个月」的琐事才够资格被梳理掉。
+
+**接入点**（两处，都保持向后兼容）：
+
+- 检索排序：`MemoryFact.score_against(..., decay_model=...)`、`HybridMemory._fuse()`
+  把留存率乘进 RRF 融合分（`search(..., apply_decay=False)` 可关）；
+- 淘汰策略：超出 `max_facts` 时由「按 weight 升序」改成「按**有效权重**升序」，
+  先淘汰又轻又久没被想起的。
+
+`consolidate()` 只清理**从未被召回**（`hits == 0`）且有效权重低于阈值的记忆 ——
+被用过的记忆说明对用户有影响，一律保留；支持 `dry_run` 先看数量。
+
+### 7.2 羁绊档位行为包（`bond_behavior.py`）
+
+**问题**：升级的唯一可见变化是 system prompt 里换了一段语气描述，用户感知不到。
+
+**做法**：每个档位定义一份 `BondBehavior`：称呼方式、主动程度、话题关键词、
+档位专属搭话指令、摸头 / 戳身体反馈口吻、Live2D 动作语义偏好、解锁项。
+然后接进三条真实链路（不是只写进提示词）：
+
+| 链路 | 改动 |
+| --- | --- |
+| 主动搭话候选池 | `select_proactive_prompt` 用 `merge_proactive_prompts` 把当前档位的专属指令并入候选（低档位为空 → 真的不会说那些话） |
+| 候选排序 | `_AFFINITY_PROMPT_HINTS` 不再手写词表，改为直接复用 `bond_behavior` 的话题关键词，避免两处脱节 |
+| 摸头动作 | `_trigger_random_motion` 按档位给动作组加权；按名字里的**语义桶**（affectionate / playful / gentle / energetic）模糊匹配，模型没有对应动作时倍率恒为 1.0，等于没改动 |
+| 摸头反馈 | `pick_tap_reaction(level, area)` 的口吻通过已有的 `pet-mood` 广播带出去 |
+
+`behavior_packs: false` 可整体关闭，退回「只用一句话描述语气」的旧行为。
+
+### 7.3 人格快照可视化
+
+- **后端**：`GET /api/personality` 一次返回情绪（含最近 40 次变化）、羁绊（档位 +
+  到下一档的进度 + 行为包）、心阁（留存分布 + 参考曲线 + 逐条衰减解释）；
+  `pet_mood` 新增每角色 200 条的环形缓冲（`history()`），不落盘、不影响决策。
+- **召回溯源**：`search_explain()` 在两个后端上返回同构结构 ——
+  `channels`（`fts5` / `vector` / 双通道）、各通道名次、RRF 分、留存率。
+  这样面板可以回答「她这次是靠关键词还是语义想起这件事的」。
+- **前端**：两处 `✨` 面板（桌宠窗口注入层 + 独立聊天窗）共用同一份数据，
+  含关系进度条、情绪柱状曲线、每条记忆的留存微条、检索框与「梳理心阁」按钮
+  （第一次点先 dry-run 报数量，第二次才真删）。
+
+### 7.4 顺手修掉的旧 bug
+
+- `build_snapshot` 里 tier 下标用 `next((i for i, e in enumerate(LEVELS) if e[0] <= score), 0)`
+  取的是**第一个**满足条件的档位 —— 而 `LEVELS[0]` 门槛是 0，所以 `affinity_tier_index`
+  **恒为 0**，档位加权一直是 1 档的权重。改为 `mgr.tier_index`（取够得到的最高档）。
+  这是写测试时才发现的：`同一组候选在不同档位应排出不同结果` 直接把它照出来了。
+
+### 7.5 验证
+
+新增两个冒烟测试，覆盖**计算层**与**接口层**：
+
+- `tests/smoke_decay_bond_personality.py`：衰减数学（半衰期 / 下限 / 巩固 / 可遗忘判定）、
+  两个后端的衰减排序与溯源、梳理只删该删的、六档行为包完整性与单调性、
+  档位驱动排序（同一候选组在低档位选客套、高档位选亲密）、情绪历史、快照结构；
+- `tests/smoke_personality_api.py`：用 FastAPI `TestClient` + 伪造 `RuntimeContext`
+  真打 HTTP —— `/api/memory`、`/api/memory/search`、`/api/personality`、
+  `/api/memory/consolidate`、`/api/pet-tap`、`/api/affinity`，含旧参数 `?conf_uid=` 兼容。
+
+另外用 `node --check` 校验了两处内嵌前端 `<script>` 的语法（把 Python 字符串经
+`ast.literal_eval` 取出再用 node 解析），避免手改大段内联 JS 时留下语法错误。
+
+### 7.6 遗留
+
+- 衰减半衰期目前是全局常量，尚未按事实类别区分（`identity` 慢衰减 / `task` 快衰减）；
+- 行为包的 `initiative` 还没有接进「主动搭话间隔」，只影响了内容与语气；
+- 快照的偏好向量仍未落盘（重启后偏好清零）。

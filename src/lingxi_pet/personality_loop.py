@@ -39,7 +39,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from loguru import logger
 
+from .bond_behavior import get_behavior, merge_proactive_prompts
 from .memory_core import MemoryFact, get_long_term_manager
+from .memory_decay import explain as explain_decay
 from .pet_mood import PetMood, get_pet_mood_machine
 
 
@@ -67,6 +69,17 @@ class PersonalitySnapshot:
     xp_progress: float = 0.0
     achievements: List[str] = field(default_factory=list)
     recent_facts: List[Dict[str, Any]] = field(default_factory=list)
+
+    # ---- 羁绊行为包（档位驱动）----
+    bond_progress: Dict[str, Any] = field(default_factory=dict)
+    address: str = ""
+    unlocks: List[str] = field(default_factory=list)
+    initiative: int = 0
+
+    # ---- 心阁（记忆）状态 ----
+    memory_backend: str = ""
+    memory_count: int = 0
+    memory_decay: Dict[str, Any] = field(default_factory=dict)
 
     # ---- 派生信号 ----
     just_leveled_up: bool = False
@@ -98,14 +111,11 @@ MOOD_KEYWORDS: Dict[str, List[str]] = {
     PetMood.IDLE.value: ["随便", "想到", "刚才", "突然", "顺便", "小事"],
 }
 
-# 关键词 → 偏好列表（命中越多越适合在用户偏好偏好回填后挑这条 prompt）
+# 羁绊档位 → 主动话题关键词，直接复用行为包（bond_behavior），
+# 不再单独维护一份容易和 affinity 脱节的词表。
 _AFFINITY_PROMPT_HINTS = {
-    "陌生": ["保持礼貌", "日常", "问候"],
-    "眼熟": ["日常", "问候"],
-    "熟悉": ["闲聊", "吐槽", "好奇", "最近"],
-    "亲近": ["关心", "放松", "惦记", "生活"],
-    "喜欢": ["撒娇", "想念", "偏爱", "依恋"],
-    "挚爱": ["想念", "想念", "依恋", "温柔", "撒娇"],
+    level: get_behavior(level).topics
+    for level in ("陌生", "眼熟", "熟悉", "亲近", "喜欢", "挚爱")
 }
 
 
@@ -294,10 +304,16 @@ class PersonalityLoop:
         *,
         query: Optional[str] = None,
         character_config: Any = None,
+        full: bool = False,
     ) -> PersonalitySnapshot:
         """读取 XP / 好感度 / 情绪 / 长期记忆，组装一个快照。
 
         每个子系统独立 try，任何一个失败也不会让快照整体挂掉。
+
+        Args:
+            full: 是否附带「重量级」字段（记忆条数、衰减分布、参考曲线）。
+                主动搭话每轮都会构建快照，那里传 ``False`` 以免多读一次全表；
+                可视化面板走 ``/api/personality``，传 ``True``。
         """
         snap = PersonalitySnapshot(persona_id=persona_id)
 
@@ -319,22 +335,22 @@ class PersonalityLoop:
                     mgr = get_affinity_manager(persona_id, aff_cfg)
                     snap.affinity_score = int(mgr.score)
                     snap.affinity_level = mgr.level_name
-                    # tier index 取 LEVELS 表里当前等级的位次
-                    from .affinity import LEVELS
-
-                    snap.affinity_tier_index = next(
-                        (
-                            i
-                            for i, entry in enumerate(LEVELS)
-                            if entry[0] <= snap.affinity_score
-                        ),
-                        0,
-                    )
+                    # tier index 取 LEVELS 表里当前等级的位次。
+                    # 注意：必须取「分数够得到的最高档」，不能取第一个满足条件
+                    # 的档位（LEVELS[0] 的门槛是 0，那样永远会得到 0）。
+                    snap.affinity_tier_index = int(mgr.tier_index)
                     with self._lock:
                         old = self._last_affinity_tier.get(
                             persona_id, snap.affinity_tier_index
                         )
                     snap.just_tier_changed = old != snap.affinity_tier_index
+
+                    # ---- 档位行为包 ----
+                    behavior = get_behavior(snap.affinity_level)
+                    snap.address = behavior.address
+                    snap.unlocks = list(behavior.unlocks)
+                    snap.initiative = int(behavior.initiative)
+                    snap.bond_progress = mgr.tier_progress()
             except Exception:  # noqa: BLE001
                 pass
 
@@ -369,7 +385,29 @@ class PersonalityLoop:
                     facts: List[MemoryFact] = (
                         mgr.search(query or "", top_k=top_k) if query else []
                     )
-                    snap.recent_facts = [fact.to_dict() for fact in facts]
+                    model = getattr(mgr, "decay_model", None)
+                    model = model() if callable(model) else None
+                    snap.recent_facts = [
+                        (
+                            {**fact.to_dict(), "decay": explain_decay(fact, model)}
+                            if model is not None
+                            else fact.to_dict()
+                        )
+                        for fact in facts
+                    ]
+
+                    if full:
+                        state = mgr.snapshot(with_decay=False)
+                        snap.memory_backend = str(state.get("backend") or "")
+                        snap.memory_count = int(state.get("count") or 0)
+                        if model is not None:
+                            detail = mgr.decay_snapshot(limit=20)
+                            snap.memory_decay = {
+                                "model": detail.get("model", {}),
+                                "summary": detail.get("summary", {}),
+                                "curve": detail.get("curve", []),
+                                "facts": detail.get("facts", []),
+                            }
             except Exception:  # noqa: BLE001
                 pass
 
@@ -399,6 +437,12 @@ class PersonalityLoop:
             snapshot = self.build_snapshot(
                 persona_id, query="", character_config=character_config
             )
+            # 羁绊档位行为包：当前档位专属的搭话指令并入候选池
+            aff_cfg = getattr(character_config, "affinity_config", None)
+            if aff_cfg is not None and getattr(aff_cfg, "behavior_packs", True):
+                candidates = merge_proactive_prompts(
+                    snapshot.affinity_level, candidates
+                )
             ranked = rank_prompts(
                 snapshot,
                 candidates,
@@ -410,6 +454,45 @@ class PersonalityLoop:
             import random
 
             return random.choice(list(candidates)) if candidates else ""
+
+    # ---------- 可视化面板 ----------
+    def personality_payload(
+        self, persona_id: str, character_config: Any
+    ) -> Dict[str, Any]:
+        """给前端人格面板用的完整快照：羁绊 / 情绪曲线 / 记忆留存与召回来源。
+
+        所有子系统都已在 :meth:`build_snapshot` 里单独 try 过，
+        这里再包一层是为了让面板**永远拿得到结构完整的 JSON**，
+        某个子系统没启用时对应字段为空对象而不是 500。
+        """
+        snap = self.build_snapshot(
+            persona_id, query="", character_config=character_config, full=True
+        )
+        payload = snap.to_dict()
+
+        # ---- 情绪曲线 ----
+        try:
+            payload["mood_history"] = get_pet_mood_machine().history(
+                persona_id, limit=40
+            )
+        except Exception:  # noqa: BLE001
+            payload["mood_history"] = []
+
+        # ---- 羁绊（含行为包与档位表）----
+        try:
+            from .affinity import get_affinity_manager
+
+            aff_cfg = getattr(character_config, "affinity_config", None)
+            if aff_cfg is not None and getattr(aff_cfg, "enabled", True):
+                payload["bond"] = get_affinity_manager(persona_id, aff_cfg).snapshot()
+            else:
+                payload["bond"] = {"enabled": False}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"personality_payload: bond section failed: {exc}")
+            payload["bond"] = {}
+
+        payload["generated_at"] = time.time()
+        return payload
 
     # ---------- 一次性 wiring ----------
     def install_into_xp_system(self) -> None:

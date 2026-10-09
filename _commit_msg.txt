@@ -1,0 +1,71 @@
+feat: forgetting curve, bond behavior packs and personality snapshot panel
+
+Implement the three roadmap items that make the companion subsystems actually
+drive behaviour instead of only decorating the system prompt.
+
+Memory: Ebbinghaus decay + consolidation (new memory_decay.py)
+- effective_weight = base_weight * retention
+    retention = floor + (1 - floor) * 0.5 ** (idle_days / effective_half_life)
+    effective_half_life = half_life_days * (1 + consolidation_bonus * hits)
+- computed from last_hit_at / added_at at query time: no new persisted field,
+  so existing memory files keep working with zero migration
+- wired into retrieval ranking in both backends (keyword score and the RRF
+  fusion score) and into eviction (drop the lightest + longest-unrecalled first)
+- consolidation(): only prunes facts that were NEVER recalled (hits == 0) and
+  whose effective weight fell below forget_threshold; dry_run supported
+- forget_threshold must exceed decay_floor to be meaningful - the first draft
+  used 0.18 < floor 0.25 and could never prune anything (caught by the test)
+- search_explain() on both backends returns the same shape, so the panel can
+  show whether a hit came from FTS5, the vector channel, or both
+
+Bond: per-tier behavior packs (new bond_behavior.py)
+- six tiers, each with an address style, initiative level, topic keywords,
+  tier-specific proactive prompts, tap reactions, Live2D motion bias and
+  unlock list
+- wired into three real code paths, not just the prompt: the proactive prompt
+  candidate pool (merge_proactive_prompts), prompt ranking (topic keywords are
+  now the single source of truth, no duplicated keyword table), and tap motion
+  weighting (semantic-bucket matching on the motion group name, degrades to
+  uniform when the model has no matching motion)
+- affinity_config.behavior_packs turns the whole thing off
+
+Personality snapshot
+- GET /api/personality: mood + mood history, bond tier/progress/behavior pack,
+  memory retention distribution + reference curve + per-fact decay, recent facts
+- GET /api/memory/search: recall provenance; POST /api/memory/consolidate: prune
+- pet_mood keeps a ring buffer of the last 200 mood changes per persona
+- both frontends (PET_BRIDGE_SHIM and PET_CHAT_PAGE) got a reworked panel:
+  bond progress bar, mood sparkline, per-fact retention bars, "recall why"
+  search box with provenance badges, and a two-step "tidy the vault" button
+  (dry-run first, then delete). /api/memory now returns retention per fact.
+
+Fixes
+- build_snapshot computed affinity_tier_index with next(... if entry[0] <= score)
+  which returns the FIRST match - and LEVELS[0] has threshold 0, so the tier
+  index was always 0 and every tier got tier-1 weighting. Now uses mgr.tier_index
+- HybridMemory / SqliteFtsIndex used `state_dir: str = STATE_DIR` as a default
+  argument, which is evaluated at import time; changing STATE_DIR later (test
+  isolation) silently had no effect. Now resolved at call time.
+
+Config: new memory_config decay knobs (decay_enabled, decay_half_life_days,
+decay_floor, consolidation_bonus, max_consolidation_multiplier,
+forget_threshold, forget_min_age_days) and affinity_config.behavior_packs, with
+Chinese/English descriptions added to both templates.
+
+Docs: docs/roadmap.md (three items moved to done + new next steps),
+docs/architecture.md (decay/consolidation/provenance + snapshot endpoint),
+README concept table, DEV_DOC chapter 7.
+
+Tests
+- tests/smoke_decay_bond_personality.py: decay math, ranking with decay,
+  provenance, selective pruning, behavior pack completeness/monotonicity,
+  tier-driven ranking, mood history, snapshot structure
+- tests/smoke_personality_api.py: real HTTP via FastAPI TestClient with a stubbed
+  RuntimeContext - covers all new endpoints, legacy ?conf_uid= support, and the
+  tier change propagating into the snapshot
+- embedded frontend scripts validated with `node --check` after extracting them
+  from the Python string literals
+
+Verified: ruff check/format clean, 151 files py_compile OK, all four smoke tests
+pass. Decay never deletes anything by itself - pruning only happens when the
+user clicks "tidy the vault" or calls the API explicitly.

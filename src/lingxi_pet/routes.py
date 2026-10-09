@@ -5,7 +5,7 @@ import os
 from datetime import datetime
 
 # 核心改动 2: 保持这个类型检查导入，它不会导致循环
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 from uuid import uuid4
 
 import numpy as np
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from .server import WebSocketServer
 
 from .affinity import get_affinity_manager
+from .bond_behavior import get_behavior, pick_tap_reaction
 from .desktop_awareness import get_desktop_snapshot
 from .language_settings import (
     describe_engines,
@@ -26,6 +27,7 @@ from .language_settings import (
     update_settings,
 )
 from .memory_core import get_long_term_manager
+from .personality_loop import get_personality_loop
 from .pet_mood import get_pet_mood_machine
 from .reminder_scheduler import get_reminder_scheduler, parse_natural_reminder
 from .runtime_context import RuntimeContext
@@ -756,8 +758,8 @@ PET_BRIDGE_SHIM = """
       // remember_fact / recall_memory / forget_memory 工具读写同一份存储。
       var memBtn = document.createElement("div");
       memBtn.className = "pet-win-btn pet-win-btn-mem";
-      memBtn.textContent = "🧠";
-      memBtn.title = "长期记忆：查看 / 添加 / 删除她记住的事";
+      memBtn.textContent = "✨";
+      memBtn.title = "人格快照：关系进度 / 情绪曲线 / 心阁留存与召回溯源";
       memBtn.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
       document.body.appendChild(memBtn);
 
@@ -772,48 +774,222 @@ PET_BRIDGE_SHIM = """
         { v: "relationship", t: "关系" }, { v: "task", t: "待办" }
       ];
       var memCache = null;
+      // 人格快照数据源：
+      //   /api/personality   → 关系档位 + 情绪曲线 + 心阁留存分布
+      //   /api/memory        → 记忆列表（带留存率）
+      //   /api/memory/search → 召回溯源（她为什么会想起这件事）
+      var psCache = null;
+      var psSearch = null;
+      var psArmed = false;
+      var psTip = "";
+      var MOOD_H = { excited: 100, happy: 84, curious: 62, concerned: 46, idle: 30 };
+      var MOOD_T = { excited: "兴奋", happy: "开心", curious: "好奇", concerned: "担心", idle: "平静" };
+
       function escHtml(s) {
         return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
           return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
         });
       }
+      function pct(v) {
+        var n = Number(v);
+        if (!isFinite(n)) { return 0; }
+        return Math.max(0, Math.min(100, Math.round(n * 100)));
+      }
+
+      // ---- 人格快照卡片：关系 / 情绪 / 心阁 -----------------------------
+      function renderPsCard() {
+        var p = psCache;
+        if (!p) { return ""; }
+        var html = "";
+
+        var bond = p.bond || {};
+        if (bond.level) {
+          var tp = bond.tier_progress || {};
+          html += '<div class="pet-ps-card"><div class="pet-ps-title">✨ 你们的关系<span>' +
+                  escHtml(bond.level) + " · " + pct(tp.ratio) + "%</span></div>";
+          html += '<div class="pet-ps-bar"><i style="width:' + pct(tp.ratio) + '%"></i></div>';
+          html += '<div class="pet-ps-line">' + (tp.max
+            ? "已经是最亲密的阶段了"
+            : "距下一阶段还差 " + (tp.remaining != null ? tp.remaining : "-") + " 点") + "</div>";
+          var beh = bond.behavior || {};
+          if (beh.address) {
+            html += '<div class="pet-ps-line">相处方式：' + escHtml(beh.address) + "</div>";
+          }
+          var unlocks = beh.unlocks || [];
+          if (unlocks.length) {
+            html += '<div class="pet-ps-tags">' + unlocks.map(function (u) {
+              return '<span class="pet-ps-tag ghost">' + escHtml(u) + "</span>";
+            }).join("") + "</div>";
+          }
+          html += "</div>";
+        }
+
+        var hist = p.mood_history || [];
+        html += '<div class="pet-ps-card"><div class="pet-ps-title">💗 情绪曲线<span>' +
+                escHtml(MOOD_T[p.mood] || p.mood || "-") + "</span></div>";
+        if (hist.length) {
+          html += '<div class="pet-ps-curve">';
+          hist.slice(-24).forEach(function (h) {
+            var hh = MOOD_H[h.mood] || 30;
+            html += '<i style="height:' + hh + '%" title="' +
+                    escHtml((MOOD_T[h.mood] || h.mood) + " · " + (h.reason || "")) + '"></i>';
+          });
+          html += "</div>";
+          var lastMood = hist[hist.length - 1];
+          if (lastMood && lastMood.reason) {
+            html += '<div class="pet-ps-line">' + escHtml(lastMood.reason) + "</div>";
+          }
+        } else {
+          html += '<div class="pet-ps-line">还没有情绪变化记录，聊几句就有了。</div>';
+        }
+        html += "</div>";
+
+        var md = p.memory_decay || {};
+        var sum = md.summary || {};
+        var model = md.model || {};
+        html += '<div class="pet-ps-card"><div class="pet-ps-title">🧠 心阁留存<span>' +
+                (p.memory_count || 0) + " 条记忆</span></div>";
+        html += '<div class="pet-ps-stats">' +
+          '<div class="pet-ps-stat"><b>' + pct(sum.avg_retention) + '%</b><i>平均留存</i></div>' +
+          '<div class="pet-ps-stat"><b>' + (sum.fresh || 0) + '</b><i>鲜活</i></div>' +
+          '<div class="pet-ps-stat"><b>' + (sum.fading || 0) + '</b><i>淡忘</i></div>' +
+          '<div class="pet-ps-stat"><b>' + (sum.forgettable || 0) + '</b><i>可清理</i></div>' +
+          "</div>";
+        html += '<div class="pet-ps-line">半衰期 ' +
+                (model.half_life_days != null ? model.half_life_days : "-") +
+                " 天 · 被想起一次就更牢一点</div>";
+        html += "</div>";
+        return html;
+      }
+
+      function renderSearchResult() {
+        if (!psSearch) { return ""; }
+        var rs = psSearch.results || [];
+        var html = '<div class="pet-ps-line">⚡ 召回溯源 · 「' + escHtml(psSearch.query || "") + "」</div>";
+        if (!rs.length) {
+          return html + '<div class="pet-lang-note">没有想起与这句话相关的事。</div>';
+        }
+        rs.forEach(function (r) {
+          var prov = r.provenance || {};
+          var ch = prov.channels || [];
+          var cls = ch.length > 1 ? "both" : (ch[0] === "vector" ? "vector" : "fts5");
+          var label = ch.length > 1 ? "双通道" : (ch[0] === "vector" ? "语义" : "关键词");
+          html += '<div class="pet-mem-item"><span class="pet-ps-prov ' + cls + '">' + label +
+                  '</span><span class="pet-mem-text">' + escHtml(r.text) + '</span>' +
+                  '<span class="pet-ps-score">' +
+                  (r.score != null ? Number(r.score).toFixed(2) : "") + "</span></div>";
+        });
+        return html;
+      }
+
+      function renderFacts(data) {
+        var facts = data.facts || [];
+        var catMap = {};
+        MEM_CATS.forEach(function (c) { catMap[c.v] = c.t; });
+        if (data.error) {
+          return '<div class="pet-lang-note">' + escHtml(data.error) + "</div>";
+        }
+        if (!facts.length) {
+          return '<div class="pet-lang-note">还没有记忆。和她聊天时她会自动记住你的名字和喜好，也可以在下面手动添加。</div>';
+        }
+        var html = '<div class="pet-mem-list">';
+        facts.forEach(function (f) {
+          var retain = f.retention != null
+            ? '<span class="pet-ps-retain" title="留存 ' + pct(f.retention) + "%（" +
+              escHtml(f.stage || "") + '）"><i style="width:' + pct(f.retention) + '%"></i></span>'
+            : "";
+          html += '<div class="pet-mem-item"><span class="pet-mem-cat">' +
+                  escHtml(catMap[f.category] || f.category) +
+                  '</span><span class="pet-mem-text">' + escHtml(f.text) + "</span>" +
+                  retain +
+                  '<span class="pet-mem-del" data-id="' + escHtml(f.id) + '" title="删除">✕</span></div>';
+        });
+        return html + "</div>";
+      }
+
       function renderMemory(data) {
         data = data || {};
         if (data.facts) { memCache = data; }
         var src = memCache || data;
         var facts = src.facts || [];
-        var catMap = {};
-        MEM_CATS.forEach(function (c) { catMap[c.v] = c.t; });
-        var html = '<div class="pet-lang-title">🧠 长期记忆 <span class="pet-mem-count">' +
+        var html = '<div class="pet-lang-title">✨ 人格与记忆 <span class="pet-mem-count">' +
                    (src.count != null ? src.count : facts.length) + " 条</span></div>";
+        html += renderPsCard();
         html += '<div class="pet-mem-add"><input class="pet-mem-input" ' +
                 'placeholder="手动记一条…（回车添加）" maxlength="120">' +
                 '<select class="pet-mem-cat">' +
                 MEM_CATS.map(function (c) {
                   return '<option value="' + c.v + '">' + c.t + "</option>";
                 }).join("") + "</select></div>";
-        if (data.error) {
-          html += '<div class="pet-lang-note">' + escHtml(data.error) + "</div>";
-        } else if (!facts.length) {
-          html += '<div class="pet-lang-note">还没有记忆。和她聊天时她会自动记住你的名字和喜好，也可以在下面手动添加。</div>';
-        } else {
-          html += '<div class="pet-mem-list">';
-          facts.forEach(function (f) {
-            html += '<div class="pet-mem-item"><span class="pet-mem-cat">' +
-                    escHtml(catMap[f.category] || f.category) + "</span><span class=\\"pet-mem-text\\">" +
-                    escHtml(f.text) + "</span>" +
-                    '<span class="pet-mem-del" data-id="' + escHtml(f.id) + '" title="删除">✕</span></div>';
-          });
-          html += "</div>";
-        }
+        html += '<div class="pet-ps-row"><input class="pet-mem-input pet-ps-search-input" ' +
+                'placeholder="回想一下…（她为什么会想起这件事）" maxlength="60">' +
+                '<div class="pet-ps-btn pet-ps-search-btn">回想</div></div>';
+        html += psSearch ? renderSearchResult() : renderFacts(src);
+        html += '<div class="pet-ps-row">' +
+                '<div class="pet-ps-btn pet-ps-forget' + (psArmed ? " on" : "") + '">' +
+                (psArmed ? "确认清理" : "梳理心阁") + "</div></div>";
+        if (psTip) { html += '<div class="pet-lang-note">' + escHtml(psTip) + "</div>"; }
         memPanel.innerHTML = html;
       }
 
       function loadMemory() {
-        fetch("/api/memory").then(function (r) { return r.json(); }).then(function (data) {
-          renderMemory(data && data.ok ? data : { error: data && data.error ? data.error : "读取记忆失败" });
+        Promise.all([
+          fetch("/api/memory").then(function (r) { return r.json(); }).catch(function () { return null; }),
+          fetch("/api/personality").then(function (r) { return r.json(); }).catch(function () { return null; })
+        ]).then(function (res) {
+          var mem = res[0];
+          var per = res[1];
+          psCache = per && per.ok ? per : null;
+          renderMemory(mem && mem.ok
+            ? mem
+            : { error: (mem && mem.error) || "读取记忆失败（后端没在跑？）" });
+          setTimeout(reportRects, 60);
+        });
+      }
+
+      function doMemSearch() {
+        var inp = memPanel.querySelector(".pet-ps-search-input");
+        var q = inp ? inp.value.trim() : "";
+        if (!q) { psSearch = null; renderMemory(null); return; }
+        fetch("/api/memory/search?q=" + encodeURIComponent(q))
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data && data.ok) { psSearch = data; psTip = ""; }
+            else { psSearch = null; psTip = (data && data.error) || "检索失败"; }
+            renderMemory(null);
+            setTimeout(reportRects, 60);
+          })
+          .catch(function () { psTip = "检索失败"; renderMemory(null); });
+      }
+
+      function doMemForget() {
+        fetch("/api/memory/consolidate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dry_run: !psArmed })
+        }).then(function (r) { return r.json(); }).then(function (data) {
+          if (!data || !data.ok) {
+            psArmed = false;
+            psTip = (data && data.error) || "梳理失败";
+            renderMemory(null);
+            return;
+          }
+          var n = (data.report || {}).forgotten || 0;
+          if (!psArmed) {
+            psArmed = true;
+            psTip = n
+              ? "有 " + n + " 条已经淡忘、且从没被想起过的记忆可以清理，点「确认清理」执行。"
+              : "没有需要清理的记忆，都被好好记着呢。";
+            renderMemory(data);
+          } else {
+            psArmed = false;
+            psTip = n ? "已清理 " + n + " 条淡忘的记忆。" : "没有需要清理的记忆。";
+            psSearch = null;
+            loadMemory();
+          }
+          setTimeout(reportRects, 60);
         }).catch(function () {
-          memPanel.innerHTML = '<div class="pet-lang-note">读取记忆失败（后端没在跑？）</div>';
+          psArmed = false; psTip = "梳理失败"; renderMemory(null);
         });
       }
 
@@ -831,24 +1007,37 @@ PET_BRIDGE_SHIM = """
       });
       memPanel.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
       memPanel.addEventListener("click", function (e) {
-        var del = e.target && e.target.closest ? e.target.closest(".pet-mem-del") : null;
+        var t = e.target;
+        if (!t || !t.closest) { return; }
+        var del = t.closest(".pet-mem-del");
         if (del) {
           fetch("/api/memory/delete", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ id: del.getAttribute("data-id") })
           }).then(function (r) { return r.json(); }).then(function (data) {
-            if (data && data.ok) { renderMemory(data); setTimeout(reportRects, 60); }
+            if (data && data.ok) {
+              psSearch = null;
+              renderMemory(data);
+              setTimeout(reportRects, 60);
+            }
           }).catch(function () {});
           return;
         }
+        if (t.closest(".pet-ps-search-btn")) { doMemSearch(); return; }
+        if (t.closest(".pet-ps-forget")) { doMemForget(); return; }
       });
       // 面板里的输入框 / 下拉框：按键事件不要冒泡触发全局快捷键
       memPanel.addEventListener("keydown", function (e) { e.stopPropagation(); });
-      // 回车添加一条记忆
+      // 回车：检索框 → 回想；添加框 → 记一条
       memPanel.addEventListener("keyup", function (e) {
         if (e.key !== "Enter") { return; }
-        var input = memPanel.querySelector(".pet-mem-input");
+        var t = e.target;
+        if (t && t.classList && t.classList.contains("pet-ps-search-input")) {
+          doMemSearch();
+          return;
+        }
+        var input = memPanel.querySelector(".pet-mem-input:not(.pet-ps-search-input)");
         if (!input || !input.value.trim()) { return; }
         var cat = memPanel.querySelector(".pet-mem-cat");
         fetch("/api/memory", {
@@ -859,7 +1048,11 @@ PET_BRIDGE_SHIM = """
             category: cat ? cat.value : "misc"
           })
         }).then(function (r) { return r.json(); }).then(function (data) {
-          if (data && data.ok) { renderMemory(data); setTimeout(reportRects, 60); }
+          if (data && data.ok) {
+            psSearch = null;
+            renderMemory(data);
+            setTimeout(reportRects, 60);
+          }
         }).catch(function () {});
       });
       // 点空白处 / Esc 收起面板
@@ -1260,7 +1453,7 @@ PET_BRIDGE_SHIM = """
   }
   .pet-lang-note { margin-top: 6px; font-size: 10px; line-height: 1.55; color: #b394ae; }
 
-  /* 🧠 记忆按钮位置（👻 8px / 💬 50px / 🌐 92px 之后） */
+  /* ✨ 人格快照按钮位置（👻 8px / 💬 50px / 🌐 92px 之后） */
   .pet-win-btn-mem { right: 134px; }
   /* 🧍 全身视图按钮位置 */
   .pet-win-btn-full { right: 176px; }
@@ -1297,6 +1490,74 @@ PET_BRIDGE_SHIM = """
     transition: transform .12s ease, color .12s ease;
   }
   .pet-mem-del:hover { transform: scale(1.2); color: #e0567a; }
+
+  /* 人格快照：关系 / 情绪 / 心阁留存 */
+  .pet-ps-card {
+    margin-top: 8px; padding: 8px 9px; border-radius: 12px;
+    background: rgba(255, 255, 255, .72);
+    border: 1.5px solid rgba(255, 170, 210, .45);
+  }
+  .pet-ps-title {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 11px; font-weight: 700; color: #d96a9b;
+  }
+  .pet-ps-title span { font-size: 9px; font-weight: 400; color: #b394ae; }
+  .pet-ps-curve { display: flex; align-items: flex-end; gap: 2px; height: 26px; margin-top: 7px; }
+  .pet-ps-curve i {
+    flex: 1; min-width: 2px; border-radius: 2px 2px 0 0;
+    background: linear-gradient(180deg, #ffb3d4, #c9b6f5);
+  }
+  .pet-ps-bar {
+    height: 7px; margin-top: 6px; border-radius: 999px; overflow: hidden;
+    background: rgba(255, 170, 210, .25);
+  }
+  .pet-ps-bar i {
+    display: block; height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #ff9ec7, #b6a8f0);
+    transition: width .45s ease;
+  }
+  .pet-ps-line { margin-top: 5px; font-size: 10px; line-height: 1.55; color: #7a6470; }
+  .pet-ps-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
+  .pet-ps-tag {
+    padding: 1px 6px; font-size: 9px; border-radius: 999px; color: #fff;
+    background: linear-gradient(135deg, #f0a5c8, #c3b4f0);
+  }
+  .pet-ps-tag.ghost {
+    color: #b394ae; background: rgba(255, 255, 255, .9);
+    border: 1px solid rgba(255, 170, 210, .5);
+  }
+  .pet-ps-stats { display: flex; gap: 4px; margin-top: 7px; }
+  .pet-ps-stat {
+    flex: 1; padding: 3px 0; border-radius: 8px; text-align: center;
+    background: rgba(255, 255, 255, .85);
+  }
+  .pet-ps-stat b { display: block; font-size: 12px; color: #d96a9b; }
+  .pet-ps-stat i { font-size: 8px; font-style: normal; color: #b394ae; }
+  .pet-ps-retain {
+    flex: none; width: 28px; height: 4px; border-radius: 999px; overflow: hidden;
+    background: rgba(255, 170, 210, .25);
+  }
+  .pet-ps-retain i { display: block; height: 100%; background: #ff9ec7; }
+  .pet-ps-row { display: flex; gap: 4px; margin-top: 7px; }
+  .pet-ps-btn {
+    flex: none; padding: 4px 8px; font-size: 10px; border-radius: 8px;
+    cursor: pointer; user-select: none; color: #d96a9b;
+    background: rgba(255, 255, 255, .9);
+    border: 1.5px solid rgba(255, 170, 210, .6);
+  }
+  .pet-ps-btn:hover { border-color: #ff9ec7; }
+  .pet-ps-btn.on {
+    color: #fff; border-color: transparent;
+    background: linear-gradient(135deg, #ff9ec7, #b6a8f0);
+  }
+  .pet-ps-prov {
+    flex: none; padding: 0 5px; font-size: 8px; border-radius: 999px;
+    line-height: 15px; height: 15px;
+  }
+  .pet-ps-prov.fts5 { color: #2f7d6b; background: rgba(120, 220, 190, .32); }
+  .pet-ps-prov.vector { color: #6a4fb2; background: rgba(190, 170, 250, .32); }
+  .pet-ps-prov.both { color: #b5622b; background: rgba(255, 200, 150, .38); }
+  .pet-ps-score { flex: none; font-size: 9px; color: #b394ae; }
 
   /* 右下角：窗口缩放把手（条纹斜纹 + 发光） */
   .pet-win-grip {
@@ -1466,6 +1727,71 @@ PET_CHAT_PAGE = """<!doctype html>
   .mem-del:hover { transform: scale(1.2); color: #e0567a; }
   #memPanel .mem-note { margin-top: 6px; font-size: 10px; line-height: 1.55; color: #b394ae; }
 
+  /* 人格快照：关系 / 情绪 / 心阁留存 */
+  .ps-card {
+    margin-top: 8px; padding: 8px 9px; border-radius: 12px;
+    background: rgba(255, 255, 255, .72);
+    border: 1.5px solid rgba(255, 170, 210, .45);
+  }
+  .ps-card-title {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 11px; font-weight: 700; color: #d96a9b;
+  }
+  .ps-card-title span { font-size: 9px; font-weight: 400; color: #b394ae; }
+  .ps-curve { display: flex; align-items: flex-end; gap: 2px; height: 26px; margin-top: 7px; }
+  .ps-curve i {
+    flex: 1; min-width: 2px; border-radius: 2px 2px 0 0;
+    background: linear-gradient(180deg, #ffb3d4, #c9b6f5);
+  }
+  .ps-bar {
+    height: 7px; margin-top: 6px; border-radius: 999px; overflow: hidden;
+    background: rgba(255, 170, 210, .25);
+  }
+  .ps-bar i {
+    display: block; height: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #ff9ec7, #b6a8f0);
+    transition: width .45s ease;
+  }
+  .ps-line { margin-top: 5px; font-size: 10px; line-height: 1.55; color: #7a6470; }
+  .ps-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
+  .ps-tag {
+    padding: 1px 6px; font-size: 9px; border-radius: 999px; color: #fff;
+    background: linear-gradient(135deg, #f0a5c8, #c3b4f0);
+  }
+  .ps-tag.ghost {
+    color: #b394ae; background: rgba(255, 255, 255, .9);
+    border: 1px solid rgba(255, 170, 210, .5);
+  }
+  .ps-stats { display: flex; gap: 4px; margin-top: 7px; }
+  .ps-stat {
+    flex: 1; padding: 3px 0; border-radius: 8px; text-align: center;
+    background: rgba(255, 255, 255, .85);
+  }
+  .ps-stat b { display: block; font-size: 12px; color: #d96a9b; }
+  .ps-stat i { font-size: 8px; font-style: normal; color: #b394ae; }
+  .ps-retain {
+    flex: none; width: 28px; height: 4px; border-radius: 999px; overflow: hidden;
+    background: rgba(255, 170, 210, .25);
+  }
+  .ps-retain i { display: block; height: 100%; background: #ff9ec7; }
+  .ps-row { display: flex; gap: 4px; margin-top: 7px; }
+  .ps-btn {
+    flex: none; padding: 4px 8px; font-size: 10px; border-radius: 8px;
+    cursor: pointer; user-select: none; color: #d96a9b;
+    background: rgba(255, 255, 255, .9);
+    border: 1.5px solid rgba(255, 170, 210, .6);
+  }
+  .ps-btn:hover { border-color: #ff9ec7; }
+  .ps-btn.on { color: #fff; border-color: transparent; background: linear-gradient(135deg, #ff9ec7, #b6a8f0); }
+  .ps-prov {
+    flex: none; padding: 0 5px; font-size: 8px; border-radius: 999px;
+    line-height: 15px; height: 15px;
+  }
+  .ps-prov.fts5 { color: #2f7d6b; background: rgba(120, 220, 190, .32); }
+  .ps-prov.vector { color: #6a4fb2; background: rgba(190, 170, 250, .32); }
+  .ps-prov.both { color: #b5622b; background: rgba(255, 200, 150, .38); }
+  .ps-score { flex: none; font-size: 9px; color: #b394ae; }
+
   #msgs {
     flex: 1; overflow-y: auto; padding: 16px 14px 8px;
     display: flex; flex-direction: column; gap: 12px;
@@ -1543,7 +1869,7 @@ PET_CHAT_PAGE = """<!doctype html>
       <div class="status"><span class="dot" id="dot"></span><span id="statusText">连接中…</span></div>
     </div>
     <div class="mood-chip" id="mood" style="display:none"></div>
-    <button id="mem" title="长期记忆：查看 / 添加 / 删除她记住的事">🧠</button>
+    <button id="mem" title="人格快照：关系进度 / 情绪曲线 / 心阁留存与召回溯源">✨</button>
     <button id="lang" title="语言设置：回复语言 / 语音语言 / 识别语言">🌐</button>
     <button id="attach" title="收回对话框（回到桌宠窗口里）">⇱</button>
   </header>
@@ -1759,7 +2085,11 @@ PET_CHAT_PAGE = """<!doctype html>
     langBtn.classList.remove("on");
   }, true);
 
-  // ---- 长期记忆（与桌宠内嵌对话框共用 /api/memory）--------------------
+  // ---- 人格快照 + 长期记忆（与桌宠内嵌对话框共用 /api/memory）----------
+  // 数据来源：
+  //   /api/personality  → 关系档位 + 情绪曲线 + 心阁留存分布
+  //   /api/memory       → 记忆列表（带留存率）
+  //   /api/memory/search→ 召回溯源（为什么想起这件事）
   var memBtn = document.getElementById("mem");
   var memPanel = document.getElementById("memPanel");
   var memOpen = false;
@@ -1769,46 +2099,228 @@ PET_CHAT_PAGE = """<!doctype html>
     { v: "preference", t: "偏好" }, { v: "event", t: "事件" },
     { v: "relationship", t: "关系" }, { v: "task", t: "待办" }
   ];
+  // 情绪 → 曲线柱高（%）
+  var MOOD_H = { excited: 100, happy: 84, curious: 62, concerned: 46, idle: 30 };
+  var MOOD_T = { excited: "兴奋", happy: "开心", curious: "好奇", concerned: "担心", idle: "平静" };
+
+  var psCache = null;    // /api/personality
+  var memCache = null;   // /api/memory
+  var psSearch = null;   // /api/memory/search 结果
+  var psArmed = false;   // 「梳理」二次确认
+  var psTip = "";        // 面板底部提示
+
   function escHtml(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  function renderMem(data) {
-    data = data || {};
+  function pct(v) {
+    var n = Number(v);
+    if (!isFinite(n)) { return 0; }
+    return Math.max(0, Math.min(100, Math.round(n * 100)));
+  }
+
+  function renderPsCard() {
+    var p = psCache;
+    if (!p) { return ""; }
+    var html = "";
+
+    // ---- 关系（羁绊档位 + 行为包） ----
+    var bond = p.bond || {};
+    if (bond.level) {
+      var tp = bond.tier_progress || {};
+      html += '<div class="ps-card"><div class="ps-card-title">✨ 你们的关系<span>' +
+              escHtml(bond.level) + " · " + pct(tp.ratio) + "%</span></div>";
+      html += '<div class="ps-bar"><i style="width:' + pct(tp.ratio) + '%"></i></div>';
+      html += '<div class="ps-line">' + (tp.max
+        ? "已经是最亲密的阶段了"
+        : "距下一阶段还差 " + (tp.remaining != null ? tp.remaining : "-") + " 点") + "</div>";
+      var beh = bond.behavior || {};
+      if (beh.address) {
+        html += '<div class="ps-line">相处方式：' + escHtml(beh.address) + "</div>";
+      }
+      var unlocks = beh.unlocks || [];
+      if (unlocks.length) {
+        html += '<div class="ps-tags">' + unlocks.map(function (u) {
+          return '<span class="ps-tag ghost">' + escHtml(u) + "</span>";
+        }).join("") + "</div>";
+      }
+      html += "</div>";
+    }
+
+    // ---- 情绪曲线 ----
+    var hist = p.mood_history || [];
+    html += '<div class="ps-card"><div class="ps-card-title">💗 情绪曲线<span>' +
+            escHtml(MOOD_T[p.mood] || p.mood || "-") + "</span></div>";
+    if (hist.length) {
+      html += '<div class="ps-curve">';
+      hist.slice(-24).forEach(function (h) {
+        var hh = MOOD_H[h.mood] || 30;
+        html += '<i style="height:' + hh + '%" title="' +
+                escHtml((MOOD_T[h.mood] || h.mood) + " · " + (h.reason || "")) + '"></i>';
+      });
+      html += "</div>";
+      var lastMood = hist[hist.length - 1];
+      if (lastMood && lastMood.reason) {
+        html += '<div class="ps-line">' + escHtml(lastMood.reason) + "</div>";
+      }
+    } else {
+      html += '<div class="ps-line">还没有情绪变化记录，聊几句就有了。</div>';
+    }
+    html += "</div>";
+
+    // ---- 心阁留存 ----
+    var md = p.memory_decay || {};
+    var sum = md.summary || {};
+    var model = md.model || {};
+    html += '<div class="ps-card"><div class="ps-card-title">🧠 心阁留存<span>' +
+            (p.memory_count || 0) + " 条记忆</span></div>";
+    html += '<div class="ps-stats">' +
+      '<div class="ps-stat"><b>' + pct(sum.avg_retention) + '%</b><i>平均留存</i></div>' +
+      '<div class="ps-stat"><b>' + (sum.fresh || 0) + '</b><i>鲜活</i></div>' +
+      '<div class="ps-stat"><b>' + (sum.fading || 0) + '</b><i>淡忘</i></div>' +
+      '<div class="ps-stat"><b>' + (sum.forgettable || 0) + '</b><i>可清理</i></div>' +
+      "</div>";
+    html += '<div class="ps-line">半衰期 ' +
+            (model.half_life_days != null ? model.half_life_days : "-") +
+            " 天 · 被想起一次就更牢一点</div>";
+    html += "</div>";
+    return html;
+  }
+
+  function renderSearchResult() {
+    if (!psSearch) { return ""; }
+    var rs = psSearch.results || [];
+    var html = '<div class="ps-line">⚡ 召回溯源 · 「' + escHtml(psSearch.query || "") + "」</div>";
+    if (!rs.length) {
+      return html + '<div class="mem-note">没有想起与这句话相关的事。</div>';
+    }
+    rs.forEach(function (r) {
+      var prov = r.provenance || {};
+      var ch = prov.channels || [];
+      var cls = ch.length > 1 ? "both" : (ch[0] === "vector" ? "vector" : "fts5");
+      var label = ch.length > 1 ? "双通道" : (ch[0] === "vector" ? "语义" : "关键词");
+      html += '<div class="mem-item"><span class="ps-prov ' + cls + '">' + label +
+              '</span><span class="mem-text">' + escHtml(r.text) + '</span>' +
+              '<span class="ps-score">' +
+              (r.score != null ? Number(r.score).toFixed(2) : "") + "</span></div>";
+    });
+    return html;
+  }
+
+  function renderFacts(data) {
     var facts = data.facts || [];
     var catMap = {};
     MEM_CATS.forEach(function (c) { catMap[c.v] = c.t; });
-    var html = '<div class="mem-title">🧠 长期记忆 <span class="mem-count">' +
-               (data.count != null ? data.count : facts.length) + " 条</span></div>";
+    if (data.error) {
+      return '<div class="mem-note">' + escHtml(data.error) + "</div>";
+    }
+    if (!facts.length) {
+      return '<div class="mem-note">还没有记忆。和她聊天时她会自动记住你的名字和喜好，也可以手动添加。</div>';
+    }
+    var html = '<div class="mem-list">';
+    facts.forEach(function (f) {
+      var retain = f.retention != null
+        ? '<span class="ps-retain" title="留存 ' + pct(f.retention) + "%（" +
+          escHtml(f.stage || "") + '）"><i style="width:' + pct(f.retention) + '%"></i></span>'
+        : "";
+      html += '<div class="mem-item"><span class="mem-tag">' +
+              escHtml(catMap[f.category] || f.category) + '</span><span class="mem-text">' +
+              escHtml(f.text) + "</span>" + retain +
+              '<span class="mem-del" data-id="' + escHtml(f.id) + '" title="删除">✕</span></div>';
+    });
+    return html + "</div>";
+  }
+
+  function renderMem(data) {
+    if (data && data.facts) { memCache = data; }
+    var src = memCache || data || {};
+    var facts = src.facts || [];
+    var catMap = {};
+    MEM_CATS.forEach(function (c) { catMap[c.v] = c.t; });
+    var html = '<div class="mem-title">✨ 人格与记忆 <span class="mem-count">' +
+               (src.count != null ? src.count : facts.length) + " 条</span></div>";
+
+    html += renderPsCard();
+
     html += '<div class="mem-add"><input class="mem-input" ' +
             'placeholder="手动记一条…（回车添加）" maxlength="120">' +
             '<select class="mem-cat-select">' +
             MEM_CATS.map(function (c) {
               return '<option value="' + c.v + '">' + c.t + "</option>";
             }).join("") + "</select></div>";
-    if (data.error) {
-      html += '<div class="mem-note">' + escHtml(data.error) + "</div>";
-    } else if (!facts.length) {
-      html += '<div class="mem-note">还没有记忆。和她聊天时她会自动记住你的名字和喜好，也可以手动添加。</div>';
-    } else {
-      html += '<div class="mem-list">';
-      facts.forEach(function (f) {
-        html += '<div class="mem-item"><span class="mem-tag">' +
-                escHtml(catMap[f.category] || f.category) + '</span><span class="mem-text">' +
-                escHtml(f.text) + '</span>' +
-                '<span class="mem-del" data-id="' + escHtml(f.id) + '" title="删除">✕</span></div>';
-      });
-      html += "</div>";
-    }
+
+    html += '<div class="ps-row"><input class="mem-input ps-search-input" ' +
+            'placeholder="回想一下…（她为什么会想起这件事）" maxlength="60">' +
+            '<div class="ps-btn ps-search-btn">回想</div></div>';
+
+    html += psSearch ? renderSearchResult() : renderFacts(src);
+
+    html += '<div class="ps-row">' +
+            '<div class="ps-btn ps-forget' + (psArmed ? " on" : "") + '">' +
+            (psArmed ? "确认清理" : "梳理心阁") + "</div></div>";
+    if (psTip) { html += '<div class="mem-note">' + escHtml(psTip) + "</div>"; }
     memPanel.innerHTML = html;
   }
 
   function loadMem() {
-    fetch("/api/memory").then(function (r) { return r.json(); }).then(function (data) {
-      renderMem(data && data.ok ? data : { error: data && data.error ? data.error : "读取记忆失败" });
+    Promise.all([
+      fetch("/api/memory").then(function (r) { return r.json(); }).catch(function () { return null; }),
+      fetch("/api/personality").then(function (r) { return r.json(); }).catch(function () { return null; })
+    ]).then(function (res) {
+      var mem = res[0];
+      var per = res[1];
+      psCache = per && per.ok ? per : null;
+      renderMem(mem && mem.ok
+        ? mem
+        : { error: (mem && mem.error) || "读取记忆失败（后端没在跑？）" });
+    });
+  }
+
+  function doSearch() {
+    var inp = memPanel.querySelector(".ps-search-input");
+    var q = inp ? inp.value.trim() : "";
+    if (!q) { psSearch = null; renderMem(null); return; }
+    fetch("/api/memory/search?q=" + encodeURIComponent(q))
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data && data.ok) {
+          psSearch = data; psTip = "";
+        } else {
+          psSearch = null; psTip = (data && data.error) || "检索失败";
+        }
+        renderMem(null);
+      })
+      .catch(function () { psTip = "检索失败"; renderMem(null); });
+  }
+
+  function doForget() {
+    fetch("/api/memory/consolidate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dry_run: !psArmed })
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      if (!data || !data.ok) {
+        psArmed = false;
+        psTip = (data && data.error) || "梳理失败";
+        renderMem(null);
+        return;
+      }
+      var n = (data.report || {}).forgotten || 0;
+      if (!psArmed) {
+        psArmed = true;
+        psTip = n
+          ? "有 " + n + " 条已经淡忘、且从没被想起过的记忆可以清理，点「确认清理」执行。"
+          : "没有需要清理的记忆，都被好好记着呢。";
+        renderMem(data);
+        return;
+      }
+      psArmed = false;
+      psTip = n ? "已清理 " + n + " 条淡忘的记忆。" : "没有需要清理的记忆。";
+      psSearch = null;
+      loadMem();
     }).catch(function () {
-      memPanel.innerHTML = '<div class="mem-note">读取记忆失败（后端没在跑？）</div>';
+      psArmed = false; psTip = "梳理失败"; renderMem(null);
     });
   }
 
@@ -1820,20 +2332,31 @@ PET_CHAT_PAGE = """<!doctype html>
     if (memOpen) { loadMem(); }
   });
   memPanel.addEventListener("click", function (e) {
-    var del = e.target && e.target.closest ? e.target.closest(".mem-del") : null;
-    if (!del) { return; }
-    fetch("/api/memory/delete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: del.getAttribute("data-id") })
-    }).then(function (r) { return r.json(); }).then(function (data) {
-      if (data && data.ok) { renderMem(data); }
-    }).catch(function () {});
+    var t = e.target;
+    if (!t || !t.closest) { return; }
+    var del = t.closest(".mem-del");
+    if (del) {
+      fetch("/api/memory/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: del.getAttribute("data-id") })
+      }).then(function (r) { return r.json(); }).then(function (data) {
+        if (data && data.ok) { psSearch = null; renderMem(data); }
+      }).catch(function () {});
+      return;
+    }
+    if (t.closest(".ps-search-btn")) { doSearch(); return; }
+    if (t.closest(".ps-forget")) { doForget(); return; }
   });
   memPanel.addEventListener("keydown", function (e) { e.stopPropagation(); });
   memPanel.addEventListener("keyup", function (e) {
     if (e.key !== "Enter") { return; }
-    var inp = memPanel.querySelector(".mem-input");
+    var t = e.target;
+    if (t && t.classList && t.classList.contains("ps-search-input")) {
+      doSearch();
+      return;
+    }
+    var inp = memPanel.querySelector(".mem-input:not(.ps-search-input)");
     if (!inp || !inp.value.trim()) { return; }
     var cat = memPanel.querySelector(".mem-cat-select");
     fetch("/api/memory", {
@@ -1841,7 +2364,7 @@ PET_CHAT_PAGE = """<!doctype html>
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: inp.value.trim(), category: cat ? cat.value : "misc" })
     }).then(function (r) { return r.json(); }).then(function (data) {
-      if (data && data.ok) { renderMem(data); }
+      if (data && data.ok) { psSearch = null; renderMem(data); }
     }).catch(function () {});
   });
   document.addEventListener("pointerdown", function (e) {
@@ -2085,22 +2608,38 @@ def create_routes(
         )
 
     def _memory_payload(manager) -> dict:
-        snapshot = manager.snapshot()
-        facts = snapshot.get("facts", [])
-        # 最新的排前面，方便面板直接展示
-        facts = list(reversed(facts))
-        return {
-            "count": snapshot.get("count", len(facts)),
-            "facts": [
+        snapshot = manager.snapshot(with_decay=True)
+        facts = list(reversed(snapshot.get("facts", [])))
+        model = snapshot.get("decay_model", {})
+        items = []
+        for f in facts:
+            decay = f.get("decay") or {}
+            stage = decay.get("stage") or {}
+            items.append(
                 {
                     "id": f.get("id", ""),
                     "category": f.get("category", "misc"),
                     "text": f.get("text", ""),
                     "added_at": f.get("added_at", ""),
                     "hits": f.get("hits", 0),
+                    "retention": decay.get("retention"),
+                    "effective_weight": decay.get("effective_weight"),
+                    "stage": stage.get("label", ""),
+                    "stage_key": stage.get("key", ""),
                 }
-                for f in facts
-            ],
+            )
+        try:
+            decay_summary = manager.decay_snapshot(limit=20)
+        except Exception:  # noqa: BLE001
+            decay_summary = {}
+        return {
+            "count": snapshot.get("count", len(items)),
+            "backend": snapshot.get("backend", ""),
+            "vector_enabled": snapshot.get("vector_enabled"),
+            "decay_model": model,
+            "decay_summary": decay_summary.get("summary", {}),
+            "curve": decay_summary.get("curve", []),
+            "facts": items,
         }
 
     @router.get("/api/memory")
@@ -2161,6 +2700,89 @@ def create_routes(
             return {"ok": False, "error": "没有找到这条记忆（可能已被删除）"}
         return {"ok": True, **_memory_payload(manager)}
 
+    @router.get("/api/memory/search")
+    async def search_memory(
+        q: str = "",
+        top_k: int = 8,
+        persona_id: Optional[str] = None,
+        conf_uid: Optional[str] = None,
+    ):
+        """带召回来源的检索：这条记忆是命中关键词、还是被向量捞上来的。
+
+        面板用它解释「她为什么会突然想起这件事」，也是调 RRF 权重的入口。
+        返回结构与 backend 无关（keyword / fts5 / hybrid 同构）。
+        """
+        manager, reason = _memory_manager(_pick_persona_id(persona_id, conf_uid))
+        if manager is None:
+            return {"ok": False, "enabled": False, "error": reason}
+        if not (q or "").strip():
+            return {"ok": False, "error": "缺少查询内容 q"}
+
+        explainer = getattr(manager, "search_explain", None)
+        if explainer is None:  # 理论上不会发生：两个后端都实现了
+            facts = manager.search(q, top_k=top_k)
+            return {
+                "ok": True,
+                "backend": "keyword",
+                "query": q,
+                "results": [
+                    {
+                        "id": f.id,
+                        "category": f.category,
+                        "text": f.text,
+                        "provenance": {"channels": ["keyword"]},
+                    }
+                    for f in facts
+                ],
+            }
+        return {"ok": True, **explainer(q, top_k=top_k)}
+
+    @router.post("/api/memory/consolidate")
+    async def consolidate_memory(payload: Optional[dict] = Body(default=None)):
+        """梳理心阁：清掉已经淡忘、且从未被召回过的记忆。
+
+        body 例：``{"dry_run": true}``（只统计不删除）。
+        凡是被召回过的记忆（hits > 0）一律保留。
+        """
+        payload = payload if isinstance(payload, dict) else {}
+        manager, reason = _memory_manager(
+            _pick_persona_id(payload.get("persona_id"), payload.get("conf_uid"))
+        )
+        if manager is None:
+            return {"ok": False, "enabled": False, "error": reason}
+        dry_run = bool(payload.get("dry_run", False))
+        try:
+            report = manager.consolidate(dry_run=dry_run)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"memory consolidate failed: {exc}")
+            return {"ok": False, "error": f"梳理失败：{exc}"}
+        return {"ok": True, "report": report, **_memory_payload(manager)}
+
+    # ------------------------------------------------------------------ #
+    # 人格快照：羁绊 / 情绪曲线 / 心阁留存（可视化面板用）                #
+    # ------------------------------------------------------------------ #
+    @router.get("/api/personality")
+    async def get_personality(
+        persona_id: Optional[str] = None, conf_uid: Optional[str] = None
+    ):
+        """一份完整的人格快照。
+
+        结构（任何一段失败都不会让整体 500）：
+
+        - ``mood`` / ``mood_history``：当前情绪 + 最近 40 次变化（画曲线）
+        - ``bond``：羁绊分数、档位、到下一档的进度、当前档位行为包
+        - ``memory_decay``：留存率分布、遗忘曲线参考线、按有效权重排序的记忆
+        - ``recent_facts``：带留存率的最近召回（用于说明「她刚想起了什么」）
+        """
+        character_config = default_context_cache.character_config
+        uid = _pick_persona_id(persona_id, conf_uid) or character_config.persona_id
+        try:
+            payload = get_personality_loop().personality_payload(uid, character_config)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"personality payload failed: {exc}")
+            return {"ok": False, "error": f"构建人格快照失败：{exc}"}
+        return {"ok": True, "enabled": True, **payload}
+
     @router.post("/api/pet-tap")
     async def pet_tap(payload: Optional[dict] = Body(default=None)):
         """桌宠被点击：记录 XP（如启用）并按点击部位触发一个 Live2D 动作反馈。
@@ -2180,7 +2802,24 @@ def create_routes(
                 logger.warning(f"pet-tap xp record failed: {exc}")
         area = _resolve_tap_area(payload)
         group = await ws_handler._trigger_random_motion(persona_id, area=area)
-        return {"ok": True, "motion": group, "area": area}
+
+        # 羁绊档位行为包：不同亲密度有不同反应口吻（返回给前端做气泡文案）
+        bond: Dict[str, Any] = {}
+        try:
+            aff_config = getattr(character_config, "affinity_config", None)
+            if aff_config is not None and getattr(aff_config, "enabled", True):
+                manager = get_affinity_manager(persona_id, aff_config)
+                level = manager.level_name
+                bond = {
+                    "level": level,
+                    "tier_progress": manager.tier_progress(),
+                    "reaction": pick_tap_reaction(level, area),
+                }
+                if getattr(aff_config, "behavior_packs", True):
+                    bond["behavior"] = get_behavior(level).to_dict()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"pet-tap bond behavior failed: {exc}")
+        return {"ok": True, "motion": group, "area": area, **bond}
 
     @router.get("/api/reminders")
     async def list_reminders(

@@ -42,6 +42,19 @@ from .memory_core import (
     _safe_persona_id,
     _tokenize,
 )
+from .memory_decay import (
+    DecayModel,
+    curve_for_model,
+    effective_weight,
+    is_forgettable,
+    retention,
+)
+from .memory_decay import (
+    explain as explain_decay,
+)
+from .memory_decay import (
+    summarize as summarize_decay,
+)
 
 # --------------------------------------------------------------------------- #
 # FTS5 availability probe
@@ -219,8 +232,11 @@ def _normalize_for_fts(text: str) -> str:
 class SqliteFtsIndex:
     """每个 ``persona_id`` 一个 SQLite 数据库（``memory_vault/<uid>.sqlite``）。"""
 
-    def __init__(self, persona_id: str, state_dir: str = STATE_DIR) -> None:
+    def __init__(self, persona_id: str, state_dir: Optional[str] = None) -> None:
         self.persona_id = persona_id
+        # 注意：不要写成 ``state_dir: str = STATE_DIR`` —— 默认参数在导入时求值，
+        # 之后修改模块级 STATE_DIR（测试隔离、运行期改配置）就不会再生效。
+        state_dir = state_dir or STATE_DIR
         self._state_dir = state_dir
         self._path = os.path.join(state_dir, f"{_safe_persona_id(persona_id)}.sqlite")
         os.makedirs(state_dir, exist_ok=True)
@@ -421,7 +437,7 @@ class HybridMemory:
         persona_id: str,
         config: Any,
         *,
-        state_dir: str = STATE_DIR,
+        state_dir: Optional[str] = None,
         mode: str = "fts5",
         embedder: Optional[LocalEmbedder] = None,
     ) -> None:
@@ -475,9 +491,12 @@ class HybridMemory:
                     self._index.upsert(fact)
                     return fact
 
-        # 超上限：按 (weight, hits) 升序淘汰
+        # 超上限：按「有效权重」升序淘汰 —— 先淘汰又轻又久没被想起的
         if len(existing) >= max_facts:
-            existing.sort(key=lambda f: (f.weight, f.hits))
+            model = self.decay_model()
+            existing.sort(
+                key=lambda f: (effective_weight(f, model), f.hits, f.added_at)
+            )
             victim = existing[0]
             self._index.delete(victim.id)
             existing = existing[1:]
@@ -489,7 +508,105 @@ class HybridMemory:
     def remove_fact(self, fact_id: str) -> bool:
         return self._index.delete(fact_id)
 
+    # ----- 衰减 / 巩固 -----
+    def decay_model(self) -> DecayModel:
+        """当前配置对应的遗忘曲线参数。"""
+        return DecayModel.from_config(self._config)
+
+    def consolidate(self, *, dry_run: bool = False) -> Dict[str, Any]:
+        """梳理心阁：清掉已淡忘且从未被召回的事实（语义同 MemoryCore）。"""
+        model = self.decay_model()
+        victims = [f for f in self._index.all() if is_forgettable(f, model)]
+        if victims and not dry_run:
+            for fact in victims:
+                self._index.delete(fact.id)
+        report = {
+            "backend": "hybrid" if self._mode == "hybrid" else "fts5",
+            "scanned": len(self._index.all()) + (len(victims) if not dry_run else 0),
+            "forgotten": len(victims),
+            "kept": len(self._index.all()),
+            "dry_run": dry_run,
+            "forgotten_ids": [f.id for f in victims],
+            "model": model.to_dict(),
+        }
+        logger.info(
+            f"memory consolidate({self.persona_id}): scanned={report['scanned']} "
+            f"forgotten={report['forgotten']} dry_run={dry_run}"
+        )
+        return report
+
+    def decay_snapshot(self, limit: int = 20) -> Dict[str, Any]:
+        """按有效权重排序 + 衰减解释 + 参考曲线（可视化面板用）。"""
+        model = self.decay_model()
+        facts = sorted(
+            self._index.all(),
+            key=lambda f: effective_weight(f, model),
+            reverse=True,
+        )[: max(1, min(200, int(limit or 20)))]
+        items: List[Dict[str, Any]] = []
+        for fact in facts:
+            item = fact.to_dict()
+            item["decay"] = explain_decay(fact, model)
+            items.append(item)
+        return {
+            "backend": "hybrid" if self._mode == "hybrid" else "fts5",
+            "model": model.to_dict(),
+            "summary": summarize_decay([i["decay"] for i in items]),
+            "curve": curve_for_model(model),
+            "facts": items,
+        }
+
     # ----- 检索 -----
+    def _fuse(self, query: str) -> List[Dict[str, Any]]:
+        """双通道召回 → RRF 融合 → 遗忘曲线加权，返回排序后的明细。
+
+        明细里保留每个通道的原始名次与分数，供
+        :meth:`search_explain` 向面板解释「这条记忆为什么被想起来」。
+        """
+        bm25_hits = self._index.bm25_search(query, limit=100)
+        bm25_rank = {fid: i for i, (fid, _) in enumerate(bm25_hits, start=1)}
+        bm25_raw = {fid: score for fid, score in bm25_hits}
+
+        vector_rank: Dict[str, int] = {}
+        vector_raw: Dict[str, float] = {}
+        if self._mode == "hybrid" and self._embedder.available:
+            for i, (fid, sim) in enumerate(
+                self._vector_search(query, limit=100) or [], start=1
+            ):
+                vector_rank[fid] = i
+                vector_raw[fid] = sim
+
+        rankings: List[List[str]] = [list(bm25_rank.keys())]
+        if vector_rank:
+            rankings.append(list(vector_rank.keys()))
+
+        fused_scores = rrf_fuse(rankings, k0=self._rrf_k0)
+        if not fused_scores:
+            return []
+
+        model = self.decay_model()
+        details: List[Dict[str, Any]] = []
+        for fid, rrf in fused_scores.items():
+            fact = self._index.get(fid)
+            if fact is None:
+                continue
+            ret = retention(fact, model) if model.enabled else 1.0
+            details.append(
+                {
+                    "fact": fact,
+                    "rrf": rrf,
+                    "retention": ret,
+                    # 记忆越久没被提起，越难挤进 top-k
+                    "score": rrf * ret,
+                    "bm25_rank": bm25_rank.get(fid),
+                    "vector_rank": vector_rank.get(fid),
+                    "bm25": bm25_raw.get(fid),
+                    "vector": vector_raw.get(fid),
+                }
+            )
+        details.sort(key=lambda d: d["score"], reverse=True)
+        return details
+
     def search(
         self,
         query: str,
@@ -502,32 +619,12 @@ class HybridMemory:
             1, min(50, int(top_k or getattr(self._config, "recall_top_k", 8) or 8))
         )
 
-        bm25_hits = self._index.bm25_search(query, limit=100)
-        bm25_rank = [fid for fid, _ in bm25_hits]
-
-        vector_rank: Optional[List[str]] = None
-        if self._mode == "hybrid" and self._embedder.available:
-            vector_rank = self._vector_search(query, limit=100)
-
-        if vector_rank is not None:
-            rankings: List[List[str]] = [bm25_rank, vector_rank]
-        else:
-            rankings = [bm25_rank]
-
-        fused_scores = rrf_fuse(rankings, k0=self._rrf_k0)
-        if not fused_scores:
-            return []
-
-        # 过滤掉权重过低的事实（min_score 按 RRF score 的数量级选）
-        ranked = sorted(fused_scores.items(), key=lambda kv: kv[1], reverse=True)
         out: List[MemoryFact] = []
-        for fid, score in ranked:
-            if score < min_score and out:
-                # 第一条 < min_score：ranked[0] 至少给一条，避免冷启动空指针
+        for detail in self._fuse(query):
+            if detail["score"] < min_score and out:
+                # 第一条 < min_score：至少给一条，避免冷启动空指针
                 break
-            fact = self._index.get(fid)
-            if fact is not None:
-                out.append(fact)
+            out.append(detail["fact"])
             if len(out) >= top_k:
                 break
 
@@ -535,8 +632,68 @@ class HybridMemory:
             self._index.bump_hits(f.id for f in out)
         return out
 
-    def _vector_search(self, query: str, limit: int) -> Optional[List[str]]:
-        """在已加载模型的前提下做语义检索，返回 fid 排名。"""
+    def search_explain(
+        self, query: str, top_k: Optional[int] = None, min_score: float = 0.0
+    ) -> Dict[str, Any]:
+        """带召回来源的检索：哪条走 FTS5、哪条走向量、RRF 名次与留存率各是多少。"""
+        model = self.decay_model()
+        details = self._fuse(query) if query else []
+        top = max(
+            1, min(50, int(top_k or getattr(self._config, "recall_top_k", 8) or 8))
+        )
+
+        channel_counts = {"fts5": 0, "vector": 0, "both": 0}
+        results: List[Dict[str, Any]] = []
+        for detail in details[:top]:
+            fact: MemoryFact = detail["fact"]
+            channels: List[str] = []
+            if detail["bm25_rank"]:
+                channels.append("fts5")
+            if detail["vector_rank"]:
+                channels.append("vector")
+            if len(channels) == 2:
+                channel_counts["both"] += 1
+            elif channels == ["fts5"]:
+                channel_counts["fts5"] += 1
+            elif channels == ["vector"]:
+                channel_counts["vector"] += 1
+            results.append(
+                {
+                    "id": fact.id,
+                    "category": fact.category,
+                    "text": fact.text,
+                    "added_at": fact.added_at,
+                    "hits": fact.hits,
+                    "score": round(float(detail["score"]), 6),
+                    "provenance": {
+                        "channels": channels,
+                        "keyword_rank": detail["bm25_rank"],
+                        "vector_rank": detail["vector_rank"],
+                        "bm25": round(float(detail["bm25"] or 0.0), 4),
+                        "vector": round(float(detail["vector"] or 0.0), 4),
+                        "rrf": round(float(detail["rrf"]), 6),
+                        "retention": round(float(detail["retention"]), 4),
+                        "decay": explain_decay(fact, model),
+                    },
+                }
+            )
+
+        return {
+            "backend": "hybrid" if self._mode == "hybrid" else "fts5",
+            "query": query,
+            "channels": {
+                **channel_counts,
+                "fts5_available": fts5_available(),
+                "vector_enabled": bool(
+                    self._mode == "hybrid" and self._embedder.available
+                ),
+            },
+            "results": results,
+            "model": model.to_dict(),
+        }
+
+    def _vector_search(self, query: str, limit: int) -> List[Tuple[str, float]]:
+        """在已加载模型的前提下做语义检索，返回 ``[(fid, cosine), ...]``。"""
         all_facts = self._index.all()
         if not all_facts:
             return []
@@ -544,7 +701,7 @@ class HybridMemory:
         texts = [fact.text for fact in subset]
         vecs = self._embedder.encode([query] + texts)
         if not vecs:
-            return None
+            return []
         q_vec = vecs[0]
         fact_vecs = vecs[1:]
 
@@ -556,7 +713,7 @@ class HybridMemory:
             sim = sum(a * b for a, b in zip(q_vec, v))
             scored.append((fact.id, sim))
         scored.sort(key=lambda x: x[1], reverse=True)
-        return [fid for fid, _ in scored[:limit]]
+        return scored[:limit]
 
     # ----- 序列化 / 快照 -----
     def to_prompt(self, facts: List[MemoryFact], max_chars: int = 1200) -> str:
@@ -573,15 +730,23 @@ class HybridMemory:
             text = text[: max_chars - 3] + "..."
         return text
 
-    def snapshot(self) -> Dict[str, Any]:
+    def snapshot(self, *, with_decay: bool = True) -> Dict[str, Any]:
         facts = self._index.all()
+        model = self.decay_model()
+        items: List[Dict[str, Any]] = []
+        for fact in facts[-20:]:
+            item = fact.to_dict()
+            if with_decay:
+                item["decay"] = explain_decay(fact, model)
+            items.append(item)
         return {
             "persona_id": self.persona_id,
             "count": len(facts),
-            "facts": [fact.to_dict() for fact in facts[-20:]],
+            "facts": items,
             "path": self._index._path,
             "backend": "hybrid" if self._mode == "hybrid" else "fts5",
             "vector_enabled": bool(self._mode == "hybrid" and self._embedder.available),
+            "decay_model": model.to_dict(),
         }
 
     # ----- 兼容接口 -----

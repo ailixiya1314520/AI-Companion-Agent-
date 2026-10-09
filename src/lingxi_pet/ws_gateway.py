@@ -10,6 +10,7 @@ from loguru import logger
 
 from .affinity import bind_affinity_to_context
 from .agent.output_types import Actions
+from .bond_behavior import apply_motion_bias, pick_tap_reaction
 from .chat_group import (
     ChatGroupManager,
     broadcast_to_group,
@@ -33,7 +34,7 @@ from .history_store import (
 )
 from .language_settings import bind_language_to_context
 from .message_handler import message_handler
-from .pet_mood import get_pet_mood_machine
+from .pet_mood import PetMood, get_pet_mood_machine
 from .runtime_context import RuntimeContext
 from .utils.stream_audio import prepare_audio_payload
 from .xp_system import get_xp_system
@@ -262,6 +263,12 @@ class WsGateway:
             if not pool:
                 return None
 
+            # 羁绊档位行为包：按当前亲密度重新分配动作权重。
+            # 模型里没有对应语义的动作时倍率恒为 1.0，等于没改动。
+            level = self._bond_level(persona_id)
+            if level:
+                pool = apply_motion_bias(level, pool)
+
             # 连续两次不重复，避免连点时动作「卡住不动」
             last = self._last_tap_motion.get(persona_id)
             candidates = [g for g in pool if g != last] or pool
@@ -283,6 +290,23 @@ class WsGateway:
             logger.warning(f"_trigger_random_motion failed: {exc}")
             return None
 
+    def _bond_level(self, persona_id: str) -> Optional[str]:
+        """当前羁绊档位名（档位行为包用）；未启用 / 已关闭行为包时返回 None。"""
+        try:
+            config = getattr(
+                self.default_context_cache.character_config, "affinity_config", None
+            )
+            if config is None or not getattr(config, "enabled", True):
+                return None
+            if not getattr(config, "behavior_packs", True):
+                return None
+            from .affinity import get_affinity_manager
+
+            return get_affinity_manager(persona_id, config).level_name
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"_bond_level failed: {exc}")
+            return None
+
     async def _handle_pet_event(
         self, websocket: WebSocket, client_uid: str, data: WSMessage
     ) -> None:
@@ -295,10 +319,17 @@ class WsGateway:
             persona_id = context.character_config.persona_id
             # 点击 / 摸头：先触发一个随机动作反馈（与 XP 开关无关）
             if event_name in {"tap_pet", "focus_minutes"}:
-                await self._trigger_random_motion(
-                    persona_id,
-                    area=data.get("area") if event_name == "tap_pet" else None,
-                )
+                area = data.get("area") if event_name == "tap_pet" else None
+                await self._trigger_random_motion(persona_id, area=area)
+                # 档位行为包：不同亲密度的摸头反馈口吻不同，
+                # 通过已有的 pet-mood 广播带出去（前端拿来显示反应气泡）
+                level = self._bond_level(persona_id)
+                if level and event_name == "tap_pet":
+                    reaction = pick_tap_reaction(level, area)
+                    if reaction:
+                        get_pet_mood_machine().set_mood(
+                            persona_id, PetMood.HAPPY, reaction
+                        )
             xp_config = getattr(context.character_config, "xp_config", None)
             if xp_config is None or not getattr(xp_config, "enabled", True):
                 return

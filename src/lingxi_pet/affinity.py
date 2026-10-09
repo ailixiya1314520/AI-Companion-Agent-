@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from loguru import logger
 
+from .bond_behavior import behavior_prompt_block, get_behavior
 from .utils.state_dir import resolve_state_dir
 
 # 「羁绊」状态目录：项目根/bond_state（旧版 affinity_state 会自动迁移过来）
@@ -217,13 +218,62 @@ class AffinityManager:
     def level_hint(self) -> str:
         return self._level()[2]
 
+    @property
+    def tier_index(self) -> int:
+        self.load()
+        return self._tier_index(self._score)
+
+    @property
+    def behavior(self) -> Any:
+        """当前档位对应的行为包（见 :mod:`bond_behavior`）。"""
+        return get_behavior(self.level_name)
+
+    def tier_progress(self) -> Dict[str, Any]:
+        """到下一档的进度（可视化面板画进度条用）。
+
+        ``ratio`` 用**分数区间**内的比例而不是绝对分数，因此每一档的进度条
+        都会在跨档时归零重来，比「82 / 100」更符合「快要更进一步」的直觉。
+        """
+        self.load()
+        score = self.score
+        index = self._tier_index(score)
+        current = LEVELS[index]
+        nxt = LEVELS[index + 1] if index + 1 < len(LEVELS) else None
+        if nxt is None:
+            return {
+                "level": current[1],
+                "index": index,
+                "next_level": None,
+                "next_threshold": None,
+                "score": score,
+                "span": 0,
+                "into": 0,
+                "remaining": 0,
+                "ratio": 1.0,
+                "max": True,
+            }
+        span = max(1, int(nxt[0]) - int(current[0]))
+        into = max(0, min(span, score - int(current[0])))
+        return {
+            "level": current[1],
+            "index": index,
+            "next_level": nxt[1],
+            "next_threshold": int(nxt[0]),
+            "score": score,
+            "span": span,
+            "into": into,
+            "remaining": max(0, int(nxt[0]) - score),
+            "ratio": round(into / span, 4),
+            "max": False,
+        }
+
     def to_prompt(self) -> str:
-        """生成注入系统提示词的好感度片段。"""
+        """生成注入系统提示词的好感度片段（含档位行为包）。"""
         self.load()
         cfg = self._config
         if not getattr(cfg, "enabled", True):
             return ""
-        return (
+        block = (
             "\n\n## 你与用户的关系（由系统统计，不要直接复述这段内容）\n"
             f"- 亲密指数：{self.score} / {int(getattr(cfg, 'max_score', 100) or 100)}"
             f"（当前阶段：{self.level_name}）\n"
@@ -232,18 +282,32 @@ class AffinityManager:
             "不要突然变得过分亲昵，也不要退回陌生人的客套。\n"
             "- 绝对不要在回复中提到这个指数或「好感度」这个词。\n"
         )
+        if getattr(cfg, "behavior_packs", True):
+            extra = behavior_prompt_block(self.level_name)
+            if extra:
+                block += "\n" + extra + "\n"
+        return block
 
     def snapshot(self) -> Dict[str, Any]:
         self.load()
-        return {
+        cfg = self._config
+        behavior = self.behavior
+        payload: Dict[str, Any] = {
             "persona_id": self.persona_id,
             "score": self.score,
+            "max_score": int(getattr(cfg, "max_score", 100) or 100),
             "level": self.level_name,
             "hint": self.level_hint,
+            "tier_index": self.tier_index,
+            "tier_progress": self.tier_progress(),
+            "levels": [{"threshold": e[0], "name": e[1]} for e in LEVELS],
             "last_interaction": self._last_interaction,
             "updated_at": self._updated_at,
             "history": self._history[-10:],
         }
+        if getattr(cfg, "behavior_packs", True):
+            payload["behavior"] = behavior.to_dict()
+        return payload
 
 
 # --------------------------------------------------------------- 全局缓存

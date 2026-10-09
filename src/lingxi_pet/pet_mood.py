@@ -73,12 +73,21 @@ MoodListener = Callable[[str, PetMoodState], None]
 
 
 class PetMoodMachine:
-    """进程级单例：按 persona_id 维护 mood，并通知注册过的监听器。"""
+    """进程级单例：按 persona_id 维护 mood，并通知注册过的监听器。
+
+    同时维护一个**情绪历史环形缓冲**（每角色最近 :data:`HISTORY_LIMIT` 次变化），
+    供人格快照面板画情绪曲线；不落盘、不参与任何决策，进程重启即清空。
+    """
+
+    #: 每个角色保留多少次情绪变化（够画一屏曲线）
+    HISTORY_LIMIT = 200
 
     def __init__(self) -> None:
         self._states: Dict[str, PetMoodState] = {}
         self._listeners: List[MoodListener] = []
         self._lock = threading.Lock()
+        # persona_id → [{mood, reason, ts, expression}, ...]（时间升序）
+        self._history: Dict[str, List[Dict[str, Any]]] = {}
 
     # ---------- 状态读取 ----------
     def get_state(self, persona_id: str) -> PetMoodState:
@@ -122,10 +131,33 @@ class PetMoodMachine:
                 last_decay_ts=now,
             )
             self._states[persona_id] = state
+            self._record_history(persona_id, state)
 
         if notify:
             self._fire(persona_id, state)
         return state
+
+    def _record_history(self, persona_id: str, state: PetMoodState) -> None:
+        """把一次情绪变化写进环形缓冲（调用方需已持有锁）。"""
+        bucket = self._history.setdefault(persona_id, [])
+        bucket.append(
+            {
+                "mood": state.mood.value,
+                "reason": state.reason or "",
+                "ts": state.last_event_ts,
+                "expression": state.mood.expression_hint,
+            }
+        )
+        if len(bucket) > self.HISTORY_LIMIT:
+            del bucket[: len(bucket) - self.HISTORY_LIMIT]
+
+    def history(self, persona_id: str, limit: int = 40) -> List[Dict[str, Any]]:
+        """取该角色最近的情绪变化（时间升序），供面板画曲线。"""
+        with self._lock:
+            bucket = list(self._history.get(persona_id, []))
+        if limit <= 0:
+            return bucket
+        return bucket[-int(limit) :]
 
     def touch(self, persona_id: str) -> None:
         """不改变 mood，但刷新 last_decay_ts（用户仍然活跃）。"""
@@ -164,6 +196,7 @@ class PetMoodMachine:
             state.last_event_ts = time.time()
             state.last_decay_ts = state.last_event_ts
             new_state = state
+            self._record_history(persona_id, new_state)
 
         self._fire(persona_id, new_state)
         return new_state
