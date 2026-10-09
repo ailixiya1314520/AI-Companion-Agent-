@@ -4,7 +4,7 @@ a form.
 
 - Parser: 把口语解析成 ``(fire_at, content, repeat_rule)``
 - Scheduler: 进程级单例，每 N 秒扫一次，到点触发回调
-- Persistence: ``reminders/<conf_uid>.json``
+- Persistence: ``reminders/<persona_id>.json``
 - Bindings: ``bind_reminders_to_context`` 把当前待办塞进 system prompt
 
 默认覆盖了 builtin.py 里的 ``set_reminder`` 工具，让 LLM 走更稳的解析路径。
@@ -22,6 +22,8 @@ from enum import Enum
 from threading import Lock
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .utils.state_dir import resolve_state_dir
+
 
 # --------------------------------------------------------------------------- #
 # 状态数据
@@ -35,7 +37,7 @@ class RepeatRule(str, Enum):
 @dataclass
 class Reminder:
     id: str
-    conf_uid: str
+    persona_id: str
     fire_at: str  # ISO8601（本地时区）
     content: str
     repeat_rule: str = "none"  # none / daily / weekly
@@ -53,7 +55,7 @@ class Reminder:
     def from_dict(d: Dict[str, Any]) -> "Reminder":
         return Reminder(
             id=str(d.get("id", uuid.uuid4().hex[:12])),
-            conf_uid=str(d.get("conf_uid", "")),
+            persona_id=str(d.get("persona_id", "")),
             fire_at=str(d.get("fire_at", "")),
             content=str(d.get("content", "")),
             repeat_rule=str(d.get("repeat_rule", "none")),
@@ -66,7 +68,7 @@ class Reminder:
         )
 
 
-# 监听器签名: (conf_uid: str, reminder: Reminder) -> None
+# 监听器签名: (persona_id: str, reminder: Reminder) -> None
 FireListener = Callable[[str, Reminder], Any]
 
 
@@ -357,10 +359,10 @@ class ReminderScheduler:
         self._reminders: Dict[str, List[Reminder]] = {}
         self._listeners: List[FireListener] = []
         self._lock = Lock()
-        # 默认存到「项目根目录 / reminders」下，与 xp_state / affinity_state
-        # 这些目录保持一致（避免落到临时 cwd 下污染环境）。
+        # 默认存到「项目根 / reminders」，与 growth_state / bond_state / memory_vault
+        # 共用同一套状态目录约定（避免落到临时 cwd 下污染环境）。
         if state_dir is None:
-            state_dir = _default_state_dir("reminders")
+            state_dir = resolve_state_dir("reminders")
         self._state_dir = state_dir
         self._tick_seconds = max(1.0, float(tick_seconds))
         self._task: Optional[asyncio.Task] = None
@@ -383,12 +385,12 @@ class ReminderScheduler:
             except ValueError:
                 pass
 
-    def _fire_listeners_sync(self, conf_uid: str, reminder: Reminder) -> None:
+    def _fire_listeners_sync(self, persona_id: str, reminder: Reminder) -> None:
         with self._lock:
             listeners = list(self._listeners)
         for fn in listeners:
             try:
-                result = fn(conf_uid, reminder)
+                result = fn(persona_id, reminder)
             except Exception as exc:  # noqa: BLE001
                 import logging
 
@@ -404,11 +406,11 @@ class ReminderScheduler:
                         pass
 
     # ---------- 持久化 ----------
-    def _persist(self, conf_uid: str) -> None:
-        if not self._state_dir or not _conf_uid_safe(conf_uid):
+    def _persist(self, persona_id: str) -> None:
+        if not self._state_dir or not persona_id_safe(persona_id):
             return
-        path = os.path.join(self._state_dir, f"{conf_uid}.json")
-        items = [r.to_dict() for r in self._reminders.get(conf_uid, [])]
+        path = os.path.join(self._state_dir, f"{persona_id}.json")
+        items = [r.to_dict() for r in self._reminders.get(persona_id, [])]
         try:
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -417,10 +419,10 @@ class ReminderScheduler:
         except OSError:
             pass
 
-    def _load_from_disk(self, conf_uid: str) -> List[Reminder]:
-        if not self._state_dir or not _conf_uid_safe(conf_uid):
+    def _load_from_disk(self, persona_id: str) -> List[Reminder]:
+        if not self._state_dir or not persona_id_safe(persona_id):
             return []
-        path = os.path.join(self._state_dir, f"{conf_uid}.json")
+        path = os.path.join(self._state_dir, f"{persona_id}.json")
         if not os.path.exists(path):
             return []
         try:
@@ -433,16 +435,16 @@ class ReminderScheduler:
     # ---------- CRUD ----------
     def schedule(
         self,
-        conf_uid: str,
+        persona_id: str,
         fire_at: str,
         content: str,
         repeat_rule: str = "none",
     ) -> Reminder:
         with self._lock:
-            self._reminders.setdefault(conf_uid, [])
+            self._reminders.setdefault(persona_id, [])
             # 加载磁盘以免覆盖
-            if not self._reminders[conf_uid]:
-                self._reminders[conf_uid] = self._load_from_disk(conf_uid)
+            if not self._reminders[persona_id]:
+                self._reminders[persona_id] = self._load_from_disk(persona_id)
 
             repeat_hour, repeat_minute = -1, -1
             repeat_weekday = -1
@@ -457,7 +459,7 @@ class ReminderScheduler:
 
             reminder = Reminder(
                 id=uuid.uuid4().hex[:12],
-                conf_uid=conf_uid,
+                persona_id=persona_id,
                 fire_at=fire_at,
                 content=content,
                 repeat_rule=repeat_rule,
@@ -467,36 +469,36 @@ class ReminderScheduler:
                 created_ts=time.time(),
                 status="active",
             )
-            self._reminders[conf_uid].append(reminder)
-            self._persist(conf_uid)
+            self._reminders[persona_id].append(reminder)
+            self._persist(persona_id)
             return reminder
 
-    def cancel(self, conf_uid: str, reminder_id: str) -> bool:
+    def cancel(self, persona_id: str, reminder_id: str) -> bool:
         with self._lock:
-            items = self._reminders.setdefault(conf_uid, [])
+            items = self._reminders.setdefault(persona_id, [])
             for r in items:
                 if r.id == reminder_id and r.status == "active":
                     r.status = "cancelled"
-                    self._persist(conf_uid)
+                    self._persist(persona_id)
                     return True
         return False
 
-    def mark_done(self, conf_uid: str, reminder_id: str) -> bool:
+    def mark_done(self, persona_id: str, reminder_id: str) -> bool:
         with self._lock:
-            items = self._reminders.setdefault(conf_uid, [])
+            items = self._reminders.setdefault(persona_id, [])
             for r in items:
                 if r.id == reminder_id:
                     r.status = "done"
-                    self._persist(conf_uid)
+                    self._persist(persona_id)
                     return True
         return False
 
-    def list(self, conf_uid: str, include_done: bool = False) -> List[Reminder]:
+    def list(self, persona_id: str, include_done: bool = False) -> List[Reminder]:
         with self._lock:
-            items = self._reminders.setdefault(conf_uid, [])
+            items = self._reminders.setdefault(persona_id, [])
             if not items:
-                items = self._load_from_disk(conf_uid)
-                self._reminders[conf_uid] = items
+                items = self._load_from_disk(persona_id)
+                self._reminders[persona_id] = items
             if include_done:
                 return list(items)
             return [r for r in items if r.status == "active"]
@@ -508,12 +510,14 @@ class ReminderScheduler:
         now = datetime.now()
 
         with self._lock:
-            all_conf_uids = list(self._reminders.keys())
+            all_persona_ids = list(self._reminders.keys())
 
-            for conf_uid in all_conf_uids:
-                items = self._reminders.get(conf_uid) or self._load_from_disk(conf_uid)
-                if not self._reminders.get(conf_uid):
-                    self._reminders[conf_uid] = items
+            for persona_id in all_persona_ids:
+                items = self._reminders.get(persona_id) or self._load_from_disk(
+                    persona_id
+                )
+                if not self._reminders.get(persona_id):
+                    self._reminders[persona_id] = items
                 for r in items:
                     if r.status != "active":
                         continue
@@ -531,25 +535,25 @@ class ReminderScheduler:
                             next_dt += timedelta(days=1)
                         r.fire_at = next_dt.replace(microsecond=0).isoformat()
                         r.last_fired_ts = time.time()
-                        fired.append((conf_uid, r))
+                        fired.append((persona_id, r))
                     elif r.repeat_rule == RepeatRule.WEEKLY.value:
                         next_dt = fire_dt + timedelta(days=7)
                         while next_dt <= now:
                             next_dt += timedelta(days=7)
                         r.fire_at = next_dt.replace(microsecond=0).isoformat()
                         r.last_fired_ts = time.time()
-                        fired.append((conf_uid, r))
+                        fired.append((persona_id, r))
                     else:
                         r.status = "done"
                         r.last_fired_ts = time.time()
-                        fired.append((conf_uid, r))
+                        fired.append((persona_id, r))
 
-                self._persist(conf_uid)
+                self._persist(persona_id)
 
         # 在锁外 fire 监听器，避免阻塞
-        for conf_uid, reminder in fired:
+        for persona_id, reminder in fired:
             try:
-                self._fire_listeners_sync(conf_uid, reminder)
+                self._fire_listeners_sync(persona_id, reminder)
             except Exception:  # noqa: BLE001
                 pass
         return len(fired)
@@ -593,19 +597,8 @@ class ReminderScheduler:
 # --------------------------------------------------------------------------- #
 # 工具
 # --------------------------------------------------------------------------- #
-def _default_state_dir(name: str) -> str:
-    """解析到项目根目录下，避免落到临时 cwd 下污染环境。"""
-    try:
-        here = os.path.abspath(os.path.dirname(__file__))
-        project_root = os.path.abspath(os.path.join(here, "..", ".."))
-        candidate = os.path.join(project_root, name)
-        os.makedirs(candidate, exist_ok=True)
-        return candidate
-    except OSError:
-        return name
-
-
-def _conf_uid_safe(name: str) -> bool:
+def persona_id_safe(name: str) -> bool:
+    """基础安全校验，避免文件名注入。"""
     if not name or len(name) > 128:
         return False
     return all(ch.isalnum() or ch in "._-" for ch in name)
@@ -652,9 +645,9 @@ def bind_reminders_to_context(context: Any) -> str:
     config = getattr(context.character_config, "reminder_config", None)
     if config is None or not getattr(config, "enabled", True):
         return ""
-    conf_uid = context.character_config.conf_uid
+    persona_id = context.character_config.persona_id
     scheduler = get_reminder_scheduler()
-    reminders = scheduler.list(conf_uid, include_done=False)
+    reminders = scheduler.list(persona_id, include_done=False)
     block = build_reminders_prompt_block(
         reminders, max_chars=getattr(config, "prompt_max_chars", 300)
     )

@@ -347,8 +347,8 @@ class VTuberTestServer:
                                 "thinking": 5,
                             },
                         },
-                        "conf_name": "test-character",
-                        "conf_uid": "test-001",
+                        "persona_name": "test-character",
+                        "persona_id": "test-001",
                         "client_uid": f"client_{client_id}",
                     }
                 )

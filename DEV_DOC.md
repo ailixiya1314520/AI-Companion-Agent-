@@ -18,7 +18,7 @@
 | **新增** | **L. XP / 等级 / 成就**（`xp_system.py`）：每条消息 / 摸头 / 完成提醒 / 专注分钟 → 升级曲线 + 成就解锁 + 前端 `xp-event` 广播 |
 | **新增** | **M. 桌面感知**（`desktop_awareness.py`）：Windows ctypes 读前台窗口 / 鼠标九宫格 → 后台线程采样 → 注入 prompt |
 | **核心机制** | **N. 多段 system prompt**：`BasicMemoryAgent` 把单一 `_extra_system_prompt` 升级为 `_extra_prompt_sections: Dict[str, str]`，5 个 `bind_*` 互不覆盖 |
-| **Bug 修复** | (1) affinity 注入会清空其他模块 prompt 段；(2) `from typing import Any` 缺失导致 websocket_handler 编译失败；(3) 持久化目录落到临时 cwd 污染环境；(4) `/asr` WAV header 硬编码 44 字节丢失 fmt 扩展块；(5) `reminder_scheduler` / `desktop_awareness` 写好了但 `run_server.py` 没启动 |
+| **Bug 修复** | (1) affinity 注入会清空其他模块 prompt 段；(2) `from typing import Any` 缺失导致 ws_gateway 编译失败；(3) 持久化目录落到临时 cwd 污染环境；(4) `/asr` WAV header 硬编码 44 字节丢失 fmt 扩展块；(5) `reminder_scheduler` / `desktop_awareness` 写好了但 `run_server.py` 没启动 |
 | **REST API** | 新增 5 个调试接口：`/api/pet-mood`、`/api/xp`、`/api/reminders` (GET/POST)、`/api/reminders/{id}` (DELETE)、`/api/desktop` |
 | **WS 协议** | `/client-ws` 新增两类服务器推送：`pet-mood`、`xp-event`；前端可发 `pet-event`（`tap_pet` / `focus_minutes`） |
 | **仓库规范** | 作品集级开源改造：双语 README、`.editorconfig` / `.dockerignore`、`.github` Issue/PR 模板与 CI workflow、`.gitignore` 分层重写 |
@@ -54,7 +54,7 @@ Open-LLM-VTuber/
 ├── websocket_server.py                  # 最小 WebSocket 广播演示脚本（独立示例，未被主程序引用）
 ├── test_websocket_server.py             # 模拟后端行为的前端测试 WebSocket 服务器
 ├── merge_configs.py                     # conf.yaml 自动合并工具
-├── upgrade.py                           # 升级脚本（自动备份 + stash + pull + pop）
+├── migrate.py                           # 升级脚本（自动备份 + stash + pull + pop）
 │
 ├── 启动AI桌宠.bat                       # Windows 一键启动桌宠（带日志）
 ├── 启动AI桌宠-调试.bat                  # 调试版（控制台可见日志）
@@ -74,7 +74,7 @@ Open-LLM-VTuber/
 ├── config_templates/                     # 默认 conf.yaml 模板（conf.default.yaml / conf.ZH.default.yaml）
 ├── doc/                                  # 文档 YAML
 │
-├── README.md / README.CN.md              # 项目首页（英文 / 中文）
+├── README.md + docs/                     # 项目首页 + 文档（架构 / 命名 / 路线图）
 ├── DEV_DOC.md                            # 开发文档（本文件）
 ├── LICENSE / LICENSE-Live2D.md           # MIT 许可证 / Live2D 素材声明
 ├── .gitignore / .gitattributes           # 版本控制规范
@@ -91,14 +91,14 @@ Open-LLM-VTuber/
 │   └── lingxi_pet/                       # 主包（rename 后的 open-llm-vtuber）
 │       ├── __init__.py
 │       ├── affinity.py                   # 好感度系统（新增）
-│       ├── chat_history_manager.py       # 聊天历史持久化（重写）
+│       ├── history_store.py       # 聊天历史持久化（重写）
 │       ├── chat_group.py                 # 群聊协调
 │       ├── live2d_model.py               # Live2D 模型加载
 │       ├── message_handler.py            # WebSocket 消息分发
 │       ├── routes.py                     # FastAPI 路由（含 /pet、/api/affinity、/ws/subtitles、5 个 P0/P1 调试 API）【重写】
 │       ├── server.py                     # WebSocketServer 主类【重写】
-│       ├── service_context.py            # 通用服务上下文（含好感度绑定）
-│       ├── websocket_handler.py          # WebSocket 业务 + 主动搭话调度 + 桌宠事件广播【重写】
+│       ├── runtime_context.py            # 通用服务上下文（含好感度绑定）
+│       ├── ws_gateway.py          # WebSocket 业务 + 主动搭话调度 + 桌宠事件广播【重写】
 │       ├── long_term_memory.py           # 长期记忆（关键词 overlap 召回）【新增】
 │       ├── pet_mood.py                   # 桌宠情绪状态机 + system prompt 注入【新增 J】
 │       ├── xp_system.py                  # XP / 等级 / 成就系统【新增 L】
@@ -186,7 +186,7 @@ Open-LLM-VTuber/
 2. **第三方运行时 / 巨型依赖** —— `GPT-SoVITS-v2-240821/`（7w+ 文件）、`MeloTTS/`
 3. **个人素材** —— 演示视频、`*.mp4` 等
 4. **Live2D 模型** —— 全部不入库（模型授权独立，用户自行放入 `live2d-models/`）
-5. **运行时状态** —— `affinity_state/`、`long_term_memory/`、`xp_state/`、`reminders/`、`chat_history/`
+5. **运行时状态** —— `bond_state/`、`long_term_memory/`、`growth_state/`、`reminders/`、`chat_history/`
 6. **敏感信息** —— `.env`、API Key、`*.pem`、`*.key`
 7. **日志 / 缓存 / 模型 / 打包产物 / IDE 配置**
 
@@ -209,7 +209,7 @@ Open-LLM-VTuber/
 | Live2D 动作 | `live2d_model.py` + `model_dict.json.motionMap` | body motion tag 解析（`[motion:tag]` → 动作组）|
 | 群聊 | `chat_group.py` + `conversations/group_conversation.py` | 多角色会话 |
 | 配置管理 | `config_manager/` | YAML schema 化校验 |
-| 聊天历史持久化 | `chat_history_manager.py` | 按 conf_uid + session_id 存盘 |
+| 聊天历史持久化 | `history_store.py` | 按 persona_id + session_id 存盘 |
 | 安装辅助 | `utils/install_utils.py` | 检查 `pixi` / `uv` 环境 |
 | UE 插件 | `OpenLLMVTuberPlugin/` | WebSocket / Live2D 集成（已含 `MotionMap` 字段）|
 
@@ -218,7 +218,7 @@ Open-LLM-VTuber/
 #### A. 好感度系统（affinity）— `src/lingxi_pet/affinity.py`
 
 设计要点：
-- **每个角色（`conf_uid`）一份长期状态**，保存在 `affinity_state/<conf_uid>.json`
+- **每个角色（`persona_id`）一份长期状态**，保存在 `bond_state/<persona_id>.json`
 - **不依赖 LLM 判定**，纯规则：
   - 用户每发一条消息 → `+base_delta`
   - 超过 `long_message_chars` 字 → 额外 `+long_message_bonus`
@@ -355,11 +355,11 @@ POST        /asr             接收音频文件做语音识别（按 RIFF 头动
 - **接入成本最小**：沿用 `bind_affinity_to_context` 的调用模式，新增 `bind_long_term_to_context` 即可
 - **防御性 try**：长期记忆的任何异常都不应影响正常对话
 
-存储格式 `long_term_memory/<conf_uid>.json`：
+存储格式 `long_term_memory/<persona_id>.json`：
 
 ```json
 {
-  "conf_uid": "zh_mili_01",
+  "persona_id": "zh_mili_01",
   "facts": [
     {
       "id": "uuid",
@@ -386,16 +386,16 @@ POST        /asr             接收音频文件做语音识别（按 RIFF 头动
 核心 API：
 
 ```python
-from src.lingxi_pet.long_term_memory import (
-    LongTermMemoryManager,
+from src.lingxi_pet.memory_core import (
+    MemoryCore,
     get_long_term_manager,
     bind_long_term_to_context,  # 召回 + 注入 system prompt（推荐用）
     remember_from_message,  # 从单条用户消息里抽 + 写
     extract_facts_from_text,  # 纯规则抽取：身份 / 偏好 / 待办 / 关系
 )
 
-# 写入（自动按 conf_uid 存到 long_term_memory/<uid>.json）
-remember_from_message(conf_uid, config, user_input_text)
+# 写入（自动按 persona_id 存到 long_term_memory/<uid>.json）
+remember_from_message(persona_id, config, user_input_text)
 
 # 读取（与 bind_affinity_to_context 平级，注入到 agent.set_extra_system_prompt）
 bind_long_term_to_context(context, query=user_input_text)
@@ -507,7 +507,7 @@ concerned — 对话出错 / 负面关键词命中
 excited   — 升级 / 完成提醒 / 完成成就
 ```
 
-**核心数据**：进程级单例 `PetMoodMachine`（`get_pet_mood_machine()`），按 `conf_uid` 维护 `PetMoodState{mood, reason, last_event_ts}`。状态切换通过监听器列表广播，单个监听器抛错不会影响其它订阅者。
+**核心数据**：进程级单例 `PetMoodMachine`（`get_pet_mood_machine()`），按 `persona_id` 维护 `PetMoodState{mood, reason, last_event_ts}`。状态切换通过监听器列表广播，单个监听器抛错不会影响其它订阅者。
 
 **核心 API**：
 
@@ -539,10 +539,10 @@ record_chat_event(context, kind="user_idle")  # → idle
 
 **接入处**（`conversation_handler.py`）：用户发言时立刻 `record_chat_event(context, kind="start")` → 让 LLM 第一句回复就带情绪。
 
-**接入处**（`websocket_handler.py`）：通过 `_register_event_broadcasts()` 把 `_on_pet_mood_change` 注册到全局监听器，每次 mood 变化都会向该 `conf_uid` 当前已连接的 `/client-ws` 推送：
+**接入处**（`ws_gateway.py`）：通过 `_register_event_broadcasts()` 把 `_on_pet_mood_change` 注册到全局监听器，每次 mood 变化都会向该 `persona_id` 当前已连接的 `/client-ws` 推送：
 
 ```json
-{"type":"pet-mood","conf_uid":"zh_mili_01","mood":"happy","expression":"happy","reason":"上一轮对话顺利结束","ts":1695123456.0}
+{"type":"pet-mood","persona_id":"zh_mili_01","mood":"happy","expression":"happy","reason":"上一轮对话顺利结束","ts":1695123456.0}
 ```
 
 **配置项**（`pet_mood_config`）：
@@ -562,7 +562,7 @@ record_chat_event(context, kind="user_idle")  # → idle
    - 绝对时间：`今天/明天/后天 + 上午/下午/晚上 + X点Y分` / `HH:MM`
    - 重复规则：`每天X点Y分` / `每周X上午Y点`
 2. **调度器**：进程级单例 `ReminderScheduler`（`get_reminder_scheduler()`），每 `tick_seconds`（默认 5s）扫一次，到点调用监听器；支持 daily / weekly 自动续期。
-3. **持久化**：`reminders/<conf_uid>.json`，存当前所有 reminder（含 `status`/`fire_at`/`repeat_*`），重启自动加载。
+3. **持久化**：`reminders/<persona_id>.json`，存当前所有 reminder（含 `status`/`fire_at`/`repeat_*`），重启自动加载。
 
 **核心 API**：
 
@@ -582,21 +582,21 @@ scheduler.stop()  # atexit 清理
 
 # 创建
 reminder = scheduler.schedule(
-    conf_uid="zh_mili_01",
+    persona_id="zh_mili_01",
     fire_at="2026-09-21T15:30:00",
     content="开会",
     repeat_rule="none",  # or "daily" / "weekly"
 )
 # 取消 / 完成 / 列出
-scheduler.cancel(conf_uid, reminder.id)
-scheduler.mark_done(conf_uid, reminder.id)
-scheduler.list(conf_uid, include_done=False)
+scheduler.cancel(persona_id, reminder.id)
+scheduler.mark_done(persona_id, reminder.id)
+scheduler.list(persona_id, include_done=False)
 
 # 自然语言解析（conversation_handler.py 内每条用户消息都跑一次）
 parsed = parse_natural_reminder("半小时后提醒我喝水")
 if parsed:
     scheduler.schedule(
-        conf_uid, parsed["fire_at"], parsed["content"], parsed["repeat_rule"]
+        persona_id, parsed["fire_at"], parsed["content"], parsed["repeat_rule"]
     )
 ```
 
@@ -612,7 +612,7 @@ if parsed:
 
 #### L. XP / 等级 / 成就系统 — `src/lingxi_pet/xp_system.py`
 
-每条消息 / 摸头 / 完成提醒 / 专注分钟都会结算 XP。升级时广播 `xp-event` 给前端，前端可触发专属 Live2D 表情 / 粒子特效。**纯本地，不依赖外部服务，删除 `xp_state/<conf_uid>.json` 即可重置**。
+每条消息 / 摸头 / 完成提醒 / 专注分钟都会结算 XP。升级时广播 `xp-event` 给前端，前端可触发专属 Live2D 表情 / 粒子特效。**纯本地，不依赖外部服务，删除 `growth_state/<persona_id>.json` 即可重置**。
 
 **事件类型 & 默认 XP**：
 
@@ -650,7 +650,7 @@ from src.lingxi_pet.xp_system import (
 
 xp = get_xp_system()
 payload = xp.record_event(
-    conf_uid=context.character_config.conf_uid,
+    persona_id=context.character_config.persona_id,
     event_name="chat_message",
     config=xp_config,
     content=user_input_text,
@@ -660,17 +660,17 @@ payload = xp.record_event(
 #           level_up, achievements_unlocked, achievements_total}
 
 # 快照（用于 /api/xp）
-xp.snapshot(conf_uid, config=xp_config)
+xp.snapshot(persona_id, config=xp_config)
 ```
 
 **接入处**：
 - `conversation_handler.py`：每条用户发言结算 `chat_message` XP。
-- `websocket_handler._handle_pet_event`：前端发 `pet-event`（`tap_pet` / `focus_minutes`）时结算。
+- `ws_gateway._handle_pet_event`：前端发 `pet-event`（`tap_pet` / `focus_minutes`）时结算。
 - `reminder_scheduler` 监听器：到点 fire 后自动算 `complete_reminder` XP。
 
 **广播协议**（`/client-ws`）：
 ```json
-{"type":"xp-event","conf_uid":"...","event":"chat_message",
+{"type":"xp-event","persona_id":"...","event":"chat_message",
  "xp_delta":7,"new_total":42,"level":3,"previous_level":2,
  "level_up":true,"achievements_unlocked":["first_chat"],"achievements_total":["first_chat"]}
 ```
@@ -811,11 +811,11 @@ agent.set_extra_prompt_section("affinity", "")  # 删除该段，下次 LLM 请�
 | `run_server_0.py` | 删除 | 注释里写「备用入口，使用上游原版 server」—— 已被 `run_server.py` 完全取代 |
 | `tool_ours.py` | 删除 | 文档注释里自己写「兼容层（deprecated）」，所有函数已迁移到 `agent/tools/` |
 | `conf.yaml.backup` | 删除 | 升级脚本会重新生成，不需要在仓库里 |
-| `src/open_llm_vtuber/server.py` | 删除 | 已被新 `server.py` 取代（前者只是空壳，没有字幕广播） |
-| `src/open_llm_vtuber/routes.py` | 删除 | 已被新 `routes.py` 取代（前者没有 `/pet`、没有 `/ws/subtitles`） |
-| `src/open_llm_vtuber/websocket_handler.py` | 删除 | 已被新 `websocket_handler.py` 取代（前者没有主动搭话调度） |
-| `src/open_llm_vtuber/conversations/conversation_handler.py` | 删除 | 已被新 `conversation_handler.py` 取代 |
-| `src/open_llm_vtuber/conversations/single_conversation.py` | 删除 | 已被新 `single_conversation.py` 取代 |
+| `src/lingxi_pet/server.py` | 删除 | 已被新 `server.py` 取代（前者只是空壳，没有字幕广播） |
+| `src/lingxi_pet/routes.py` | 删除 | 已被新 `routes.py` 取代（前者没有 `/pet`、没有 `/ws/subtitles`） |
+| `src/lingxi_pet/ws_gateway.py` | 删除 | 已被新 `ws_gateway.py` 取代（前者没有主动搭话调度） |
+| `src/lingxi_pet/conversations/conversation_handler.py` | 删除 | 已被新 `conversation_handler.py` 取代 |
+| `src/lingxi_pet/conversations/single_conversation.py` | 删除 | 已被新 `single_conversation.py` 取代 |
 
 ### 3.2 重命名的文件
 
@@ -824,15 +824,15 @@ agent.set_extra_prompt_section("affinity", "")  # 删除该段，下次 LLM 请�
 ```
 server_78.py                       -> server.py
 routes_78.py                       -> routes.py
-websocket_handler_78.py            -> websocket_handler.py
+websocket_handler_78.py            -> ws_gateway.py
 conversations/conversation_handler_78.py -> conversations/conversation_handler.py
 conversations/single_conversation_78.py -> conversations/single_conversation.py
 ```
 
 ### 3.3 包重命名
 
-- 目录：`src/open_llm_vtuber/` → `src/lingxi_pet/`
-- `import` / `from .` 全部同步更新（含 `desktop_pet.py`、`run_server.py`、`upgrade.py`、`merge_configs.py` 等根目录脚本）
+- 目录：`src/lingxi_pet/` → `src/lingxi_pet/`
+- `import` / `from .` 全部同步更新（含 `desktop_pet.py`、`run_server.py`、`migrate.py`、`merge_configs.py` 等根目录脚本）
 - `pyproject.toml` 的 `name` 与 `tool.pixi.pypi-dependencies` editable path 同步更新
 
 ### 3.4 对外显示名 / 启动脚本
@@ -864,7 +864,7 @@ README / 错误消息 / 注释里指向外部文档站 `open-llm-vtuber.github.i
 # 1. 全模块 import
 py -c "from src.lingxi_pet.routes import create_routes, PET_WINDOW_TITLE;
        from src.lingxi_pet.server import WebSocketServer;
-       from src.lingxi_pet.websocket_handler import WebSocketHandler;
+       from src.lingxi_pet.ws_gateway import WsGateway;
        from src.lingxi_pet.conversations.conversation_handler import handle_conversation_trigger;
        from src.lingxi_pet.affinity import AffinityManager, get_affinity_manager;
        from src.lingxi_pet.agent.tools import build_default_registry"
@@ -896,8 +896,8 @@ py run_server.py --help
 | # | Bug | 修复 |
 | --- | --- | --- |
 | 1 | **bind_affinity 覆盖其它模块 prompt 段**：`bind_affinity_to_context` 旧逻辑直接写 `agent._extra_system_prompt`，导致同会话里 `bind_pet_mood` / `bind_reminders` / `bind_long_term` 先注入的段被清空。 | 把 `BasicMemoryAgent` 升级为 `_extra_prompt_sections: Dict[str, str]` 多段机制；5 个 `bind_*` 各自写自己的 key（详见 §2.2 N）。 |
-| 2 | **`websocket_handler.py` 使用 `Dict[str, Any]` 但 `from typing import Any` 缺失**：导入失败导致整个模块无法加载，`/client-ws` 起不来。 | 在 `from typing import ...` 行加 `Any`。 |
-| 3 | **持久化路径污染 cwd**：`xp_system` / `reminder_scheduler` 默认 `state_dir="xp_state"` / `"reminders"` 是相对路径，会落到启动时的工作目录下（开发期 `cwd=项目根`，但 `desktop_pet.py` 启动时 `cwd` 不一定是项目根）。 | 新增 `_default_state_dir(name)` 函数解析到 `项目根/<name>/`，`XPSystem` / `ReminderScheduler` 默认都走这个。`affinity` / `long_term_memory` 早已用绝对路径，不受影响。 |
+| 2 | **`ws_gateway.py` 使用 `Dict[str, Any]` 但 `from typing import Any` 缺失**：导入失败导致整个模块无法加载，`/client-ws` 起不来。 | 在 `from typing import ...` 行加 `Any`。 |
+| 3 | **持久化路径污染 cwd**：`xp_system` / `reminder_scheduler` 默认 `state_dir="growth_state"` / `"reminders"` 是相对路径，会落到启动时的工作目录下（开发期 `cwd=项目根`，但 `desktop_pet.py` 启动时 `cwd` 不一定是项目根）。 | 新增 `_default_state_dir(name)` 函数解析到 `项目根/<name>/`，`XPSystem` / `ReminderScheduler` 默认都走这个。`affinity` / `long_term_memory` 早已用绝对路径，不受影响。 |
 | 4 | **`/asr` 路由 WAV header 硬编码 44 字节**：实际 WAV 头在 `data` 子块前还有可扩展的 `fmt ` 子块（`fact` / `LIST` 等），超过 44 字节的 WAV 会被截掉开头几字节导致 ASR 识别失败。 | 改为解析 RIFF 头、循环扫描子块直到找到 `b"data"` 再切片。 |
 | 5 | **`run_server.py` 没启动后台服务**：`reminder_scheduler` 和 `desktop_awareness` 模块代码完整，但 `run()` 里只是 import，没有 `start()`，导致「提醒永远不 fire」「桌面感知一直是初始空快照」。 | 在 `run()` 里启动两个后台服务，用 `atexit.register(_shutdown_background_services)` 在退出时 `stop()`。 |
 | 6 | **`import lingxi_pet.config` 找不到模块**：验证脚本里错误地尝试 import `lingxi_pet.config`，但 `config` 是 `config_manager` 的子包名，顶层没有 `config.py`。 | 移除错误 import；改用其它模块静态校验。 |
@@ -908,13 +908,13 @@ py run_server.py --help
 | --- | --- | --- | --- | --- |
 | 情感反馈循环 | `src/lingxi_pet/pet_mood.py` | `conversation_handler.py`（start）+ `single_conversation.py`（end/error） | `chat_message` 完成 / 失败 | 切换桌宠 mood → 广播 Live2D 表情 + 注入 LLM 心境 |
 | 自然语言提醒 | `src/lingxi_pet/reminder_scheduler.py` | `conversation_handler.py`（每条消息解析 + 注入 prompt）+ `run_server.py`（start） | 用户说「半小时后提醒我…」「明天下午 3 点…」「每周一上午 9 点…」 | 后台调度 + 到点触发 LLM 自然语言提醒 |
-| XP / 等级 / 成就 | `src/lingxi_pet/xp_system.py` | `conversation_handler.py`（chat_message）+ `websocket_handler._handle_pet_event`（tap_pet / focus_minutes）+ reminder 监听器 | 每条消息 / 摸头 / 完成提醒 / 专注分钟 | 升级曲线 + 成就解锁 + 广播 `xp-event` 给前端 |
+| XP / 等级 / 成就 | `src/lingxi_pet/xp_system.py` | `conversation_handler.py`（chat_message）+ `ws_gateway._handle_pet_event`（tap_pet / focus_minutes）+ reminder 监听器 | 每条消息 / 摸头 / 完成提醒 / 专注分钟 | 升级曲线 + 成就解锁 + 广播 `xp-event` 给前端 |
 | 桌面感知 | `src/lingxi_pet/desktop_awareness.py` | `conversation_handler.py`（每条消息注入）+ `run_server.py`（start） | 后台线程每 2s 采样一次 | 把前台应用 + 鼠标位置注入 LLM system prompt |
 
 **配套改造**（不是新功能、是支撑上面 4 个功能所必需的）：
 - `BasicMemoryAgent` 多段 prompt 机制（§2.2 N）
 - `routes.py` 新增 5 个 REST API（§2.2 G）
-- `websocket_handler.py` 新增 2 个 WS 推送（`pet-mood` / `xp-event`）+ 1 个前端入口（`pet-event`）
+- `ws_gateway.py` 新增 2 个 WS 推送（`pet-mood` / `xp-event`）+ 1 个前端入口（`pet-event`）
 
 ### 3.10 作品集规范化（本次）
 
@@ -927,7 +927,7 @@ py run_server.py --help
 | 格式化 | `ruff format .` → **119 个文件**，全部通过 `ruff format --check` |
 | 导入排序 | `ruff check --select I --fix` → 修复 82 处 |
 | Lint 规则 | `pyproject.toml` 中 `[tool.ruff.lint]` 收窄为 `E4/E7/E9/F/I/W6`（正确性 + 导入排序），对既有代码**零告警**；更严格的 `UP`/`B` 可后续增量启用 |
-| 真实问题修复 | ① `websocket_handler.py` 的 `WebSocketServer` 前向引用 → 补 `TYPE_CHECKING` 导入（F821）；② 5 处遗留未使用导入（F401，其中 `conversation_handler.py` 的 `bind_pet_mood_to_context` 实际已在 `websocket_handler.py` 绑定，属冗余）；③ `xp_system.py` 未使用变量 `previous_xp`（F841） |
+| 真实问题修复 | ① `ws_gateway.py` 的 `WebSocketServer` 前向引用 → 补 `TYPE_CHECKING` 导入（F821）；② 5 处遗留未使用导入（F401，其中 `conversation_handler.py` 的 `bind_pet_mood_to_context` 实际已在 `ws_gateway.py` 绑定，属冗余）；③ `xp_system.py` 未使用变量 `previous_xp`（F841） |
 | 过期注释 | `run_server.py` 头部注释仍引用已删除的 `server_78`，已改写；同时移除未使用的 `asyncio` 导入 |
 
 **验证结果**（等同于 CI 的 4 项检查）：
@@ -973,16 +973,16 @@ uv run run_server.py
 
 3. **多段 system prompt 钩子**：新模块要把动态段塞进 LLM，必须调用 `agent.set_extra_prompt_section(key, content)`（推荐），或在 `agent` 没有该方法时 fallback 到写 `_extra_system_prompt`。详见 §2.2 N。**不要再直接覆写 `_extra_system_prompt`**（会清掉其它模块的段）。
 
-4. **好感度持久化路径**：`affinity_state/<conf_uid>.json`。直接删这个文件可以重置某个角色的好感度。
+4. **好感度持久化路径**：`bond_state/<persona_id>.json`。直接删这个文件可以重置某个角色的好感度。
 
-5. **聊天历史持久化路径**：`chat_history/<conf_uid>/<session_id>.json`。`.gitignore` 已忽略。
+5. **聊天历史持久化路径**：`chat_history/<persona_id>/<session_id>.json`。`.gitignore` 已忽略。
 
 6. **XP / Reminder 持久化路径（自动解析到项目根）**：
-   - `xp_state/<conf_uid>.json`（删除 = 重置 XP / 等级 / 成就）
-   - `reminders/<conf_uid>.json`（删除 = 清空该角色所有提醒）
+   - `growth_state/<persona_id>.json`（删除 = 重置 XP / 等级 / 成就）
+   - `reminders/<persona_id>.json`（删除 = 清空该角色所有提醒）
    两个目录由 `_default_state_dir()` 自动创建。**不要传相对路径**（cwd 不一定是项目根，会污染环境）。
 
-7. **桌宠事件 WS 监听器只注册一次**：`pet_mood` / `xp_system` 是模块级单例，整进程只需要注册一次。`WebSocketHandler._EVENTS_REGISTERED` 类标志保证不会被重复注册。新增 WS 业务时如需全局事件，沿用同一模式。
+7. **桌宠事件 WS 监听器只注册一次**：`pet_mood` / `xp_system` 是模块级单例，整进程只需要注册一次。`WsGateway._EVENTS_REGISTERED` 类标志保证不会被重复注册。新增 WS 业务时如需全局事件，沿用同一模式。
 
 8. **后台服务的生命周期**：`get_reminder_scheduler()` 和 `get_desktop_snapshot()` 各自有 `start()` / `stop()`。`run_server.py` 启动时调用 `start()`，`atexit.register(_shutdown_background_services)` 在退出时调用 `stop()`。**不要在 `conversation_handler.py` 里临时启停**（会拖垮 LLM 请求延迟）。
 
@@ -1000,12 +1000,12 @@ uv run run_server.py
 | 主动搭话没有触发 | `proactive_config.enabled` 是否为 `true`；当前小时是否在 `active_hours`；上次主动是否过了 `min_interval_seconds` |
 | 好感度没变化 | `affinity_config.enabled`；Agent 是否实现了 `set_extra_prompt_section` |
 | 工具调用一直失败 | 模型是否真的输出了 `<tool_call>{...}</tool_call>`（看 `logs` 里 LLM 的原始输出） |
-| 升级脚本卡住 | `upgrade.py` 会 `git stash`；失败时用 `git stash list` + `git stash pop` 手动恢复 |
+| 升级脚本卡住 | `migrate.py` 会 `git stash`；失败时用 `git stash list` + `git stash pop` 手动恢复 |
 | **桌宠情绪不切换** | `pet_mood_config.enabled` 与 `enable_start` / `enable_end` / `enable_error`；`conversation_handler.py` 是否调用了 `record_chat_event(context, kind="start")`；`single_conversation.py` 成功 / 异常分支是否调用了 `kind="end"` / `kind="error"` |
-| **自然语言提醒解析失败** | 用户输入里是否含触发词（「提醒我」/「remind me」等）；时间是相对（半小时后 / X 分钟后）还是绝对（明天下午 3 点 / HH:MM）；`reminders/<conf_uid>.json` 是否能写盘 |
+| **自然语言提醒解析失败** | 用户输入里是否含触发词（「提醒我」/「remind me」等）；时间是相对（半小时后 / X 分钟后）还是绝对（明天下午 3 点 / HH:MM）；`reminders/<persona_id>.json` 是否能写盘 |
 | **提醒到点不触发** | `run_server.py` 是否调了 `get_reminder_scheduler().start()`；`tick_seconds`（默认 5s）；监听器是否成功注册；前端 WebSocket 是否在线（fire 事件会推 `/client-ws`） |
-| **XP 不增长 / 不升级** | `xp_config.enabled`；`event_name` 是否在 `reward_table` 里（`chat_message` / `tap_pet` / `complete_reminder` / `focus_minute`）；`xp_state/<conf_uid>.json` 是否能写盘 |
-| **`xp-event` / `pet-mood` 推送收不到** | `WebSocketHandler._EVENTS_REGISTERED` 是否被错误重置；前端 WebSocket 是否已连上 `/client-ws`；`_broadcast_to_clients_with_conf_uid` 按 `conf_uid` 过滤，前端切了角色会收不到之前角色的推送 |
+| **XP 不增长 / 不升级** | `xp_config.enabled`；`event_name` 是否在 `reward_table` 里（`chat_message` / `tap_pet` / `complete_reminder` / `focus_minute`）；`growth_state/<persona_id>.json` 是否能写盘 |
+| **`xp-event` / `pet-mood` 推送收不到** | `WsGateway._EVENTS_REGISTERED` 是否被错误重置；前端 WebSocket 是否已连上 `/client-ws`；`_broadcast_to_clients_with_conf_uid` 按 `persona_id` 过滤，前端切了角色会收不到之前角色的推送 |
 | **桌面感知一直是空** | 是否 Windows（macOS / Linux 自动 stub）；`desktop_awareness_config.enabled`；`run_server.py` 是否调了 `start()`；前台窗口标题是否被 `blocked_substrings` 命中显示 `[屏蔽]`；用 `GET /api/desktop` 看快照 |
 | **`/asr` 报「无法识别」** | 音频是否合法 WAV；修复后已按 RIFF 头动态解析 `data` chunk，若还失败看 `logs/` 里具体的 ASR 引擎报错 |
 
@@ -1015,9 +1015,9 @@ uv run run_server.py
 
 `§4.4` 列了 6 个联网调研方向，本轮已经实现其中 **第 2 项**（长期记忆混合检索）和 **第 6 项**（自进化人格闭环）。
 
-#### 🧠 长期记忆混合检索 — `src/lingxi_pet/long_term_memory_hybrid.py`
+#### 🧠 长期记忆混合检索 — `src/lingxi_pet/memory_hybrid.py`
 
-零依赖 / 可选依赖两档后端，通过 ``long_term_memory_config.backend`` 选择：
+零依赖 / 可选依赖两档后端，通过 ``memory_config.backend`` 选择：
 
 | backend | 关键词通道 | 向量通道 | 融合 | 依赖 |
 |---|---|---|---|---|
@@ -1033,7 +1033,7 @@ uv run run_server.py
   实测：搜「草莓」能命中「用户喜欢草莓口味」。
 - **老版本迁移**：首次启动时若只有 ``long_term_memory/<uid>.json``
   会被 ``migrate_json_to_sqlite`` 一次性导入到 SQLite，``json`` 文件保留做备份。
-- **API 兼容**：``HybridMemoryManager`` 与 ``LongTermMemoryManager`` 接口完全对齐
+- **API 兼容**：``HybridMemory`` 与 ``MemoryCore`` 接口完全对齐
   （``add_fact / remove_fact / search / snapshot``），``long_term_memory.py``
   的 ``get_long_term_manager`` 按配置派发，上层（``bind_long_term_to_context`` /
   ``remember_from_message``）零感知。
@@ -1083,7 +1083,7 @@ loop.install_mood_nudge_listener(...)  # 内存活跃 → pet_mood nudge
 - `_resolve_backend` 分派（keyword / fts5 / hybrid / 异常值降级）
 - `rank_prompts` 在 happy mood 下偏好「开心」类 prompt
 - XP level-up 触发 listener / 好感度档位跃迁触发 listener
-- `PersonalityLoop.build_snapshot` 在 conf_uid 上成功组装四套子系统
+- `PersonalityLoop.build_snapshot` 在 persona_id 上成功组装四套子系统
 
 ---
 
@@ -1100,9 +1100,9 @@ Anthropic 均跟进），是当前 LLM ↔ 工具集成的事实标准。两条�
 - **本项目当 MCP server**：把现有 `agent/tools/` 暴露成标准 MCP server，让 Claude Desktop /
   Cursor / 任何 MCP 客户端都能直接调用本项目的 16 个工具。
 - **本项目当 MCP client**：注册第三方 MCP server 作为新工具来源（数据库 / GitHub / Notion
-  / 飞书 ……），无需修改本仓库即可扩展工具池。骨架代码已在仓库里（`mcpp/`）。
+  / 飞书 ……），无需修改本仓库即可扩展工具池。骨架代码已在仓库里（`mcp_hub/`）。
 
-涉及模块：`agent/tools/`（注册表扩展）+ `mcpp/`。
+涉及模块：`agent/tools/`（注册表扩展）+ `mcp_hub/`。
 
 #### 2. 🧠 长期记忆升级为混合检索
 
@@ -1111,7 +1111,7 @@ Anthropic 均跟进），是当前 LLM ↔ 工具集成的事实标准。两条�
 
 - 保留零依赖 JSON + 关键词召回作为默认 backend。
 - 新增可选 `HybridMemoryBackend`，pip 安装 `sentence-transformers` 后自动启用。
-- 在 `long_term_memory_config` 加 `backend: keyword | hybrid` 开关。
+- 在 `memory_config` 加 `backend: keyword | hybrid` 开关。
 
 涉及模块：`long_term_memory.py`。
 
@@ -1172,7 +1172,7 @@ Anthropic 均跟进），是当前 LLM ↔ 工具集成的事实标准。两条�
 | --- | --- |
 | 后端启动流程 + 后台服务生命周期 | `run_server.py` |
 | 桌宠启动器 | `desktop_pet.py` |
-| WebSocket 业务主循环 + 桌宠事件广播 | `src/lingxi_pet/websocket_handler.py` |
+| WebSocket 业务主循环 + 桌宠事件广播 | `src/lingxi_pet/ws_gateway.py` |
 | HTTP 路由 + 字幕广播 + 5 个 P0/P1 REST API | `src/lingxi_pet/routes.py` |
 | 对话触发（接入 pet_mood / desktop / reminder / XP） | `src/lingxi_pet/conversations/conversation_handler.py` |
 | 单人对话（end / error mood 切换） | `src/lingxi_pet/conversations/single_conversation.py` |
@@ -1187,7 +1187,86 @@ Anthropic 均跟进），是当前 LLM ↔ 工具集成的事实标准。两条�
 | Live2D 动作 | `src/lingxi_pet/live2d_model.py` + `model_dict.json.motionMap` + `prompts/utils/live2d_motion_prompt.txt` |
 | 工具调用协议 | `src/lingxi_pet/agent/tools/protocol.py` |
 | 内置工具 | `src/lingxi_pet/agent/tools/builtin.py` + `desktop.py` |
-| 聊天历史持久化 | `src/lingxi_pet/chat_history_manager.py` |
+| 聊天历史持久化 | `src/lingxi_pet/history_store.py` |
 | 配置 schema | `src/lingxi_pet/config_manager/*.py` |
-| 升级逻辑 | `upgrade.py` |
+| 升级逻辑 | `migrate.py` |
 | 默认配置 | `config_templates/conf.ZH.default.yaml` |
+
+---
+
+## 6. 命名体系重构：从「沿用上游」到「自有概念体系」
+
+**动机**：上一版把功能做出来了，但模块名、状态目录、类名大量沿用上游命名
+（`long_term_memory`、`websocket_handler`、`service_context`、`upgrade_codes`、`mcpp`，
+角色标识符叫 `conf_uid`），导致两点问题：
+
+1. 代码读起来像「某个项目的复制品」，看不出本项目的设计主线；
+2. 模块名与概念脱节 —— 「长期记忆」既指模块、又指目录、又指配置段，读代码要反复确认语境。
+
+**做法**：先给陪伴这件事定一套概念（羁绊 / 心阁 / 成长 / 情绪 / 闭环），
+再让模块名、状态目录、类名、配置键全部对齐这套概念，并**为每一处改名都留兼容路径**。
+
+### 6.1 模块与类改名
+
+完整映射表见 [docs/naming.md](../docs/naming.md)。要点：
+
+| 层面 | 变更 |
+| --- | --- |
+| 模块 | `long_term_memory.py → memory_core.py`、`long_term_memory_hybrid.py → memory_hybrid.py`、`websocket_handler.py → ws_gateway.py`、`service_context.py → runtime_context.py`、`chat_history_manager.py → history_store.py`、`mcpp/ → mcp_hub/`、`proxy_*.py → proxy_bridge.py / proxy_queue.py` |
+| 迁移包 | `upgrade.py → migrate.py`、`upgrade_codes/ → migrations/`（`upgrade_core/ → core/`、`upgrade_manager.py → migrator.py`、`version_manager.py → version_index.py`、`upgrade_utils.py → migrate_utils.py`） |
+| 类 | `LongTermMemoryManager → MemoryCore`、`HybridMemoryManager → HybridMemory`、`WebSocketHandler → WsGateway`、`ServiceContext → RuntimeContext`、`ChatHistoryManager → HistoryStore`、`UpgradeManager → Migrator` 等 |
+| 标识符 | `conf_uid → persona_id`、`conf_name → persona_name`、`long_term_memory_config → memory_config`，含 `_safe_conf_uid → _safe_persona_id` 一类派生名 |
+
+### 6.2 状态目录规范化 + 自动迁移
+
+新增 `src/lingxi_pet/utils/state_dir.py`：
+
+- `resolve_state_dir(name, legacy=(...))` 把状态目录统一解析到**项目根**，
+  修掉了「相对路径导致状态落到启动时 cwd」的历史隐患；
+- 首次解析时把旧目录整体搬到新目录（`affinity_state/ → bond_state/`、
+  `long_term_memory/ → memory_vault/`、`xp_state/ → growth_state/`），
+  同时兼容「项目根」与「cwd」两个历史位置，且只搬运不覆盖；
+- `xp_system.py` / `reminder_scheduler.py` 里各自重复的 `_default_state_dir()`
+  被删除，统一走这一个入口。
+
+### 6.3 兼容策略（老用户不丢数据）
+
+| 兼容面 | 实现 |
+| --- | --- |
+| 配置文件键名 | `CharacterConfig._accept_legacy_keys`（`model_validator(mode="before")`）把 `conf_uid` / `conf_name` / `long_term_memory_config` 映射成新键名，旧 `conf.yaml` / `characters/*.yaml` 直接可用 |
+| HTTP 查询参数 | `/api/affinity`、`/api/pet-mood`、`/api/xp`、`/api/memory`、`/api/reminders` 同时接受 `?persona_id=` 与 `?conf_uid=`（`routes.py::_pick_persona_id`）；记忆增删的 JSON body 同样兼容 `conf_uid` |
+| 状态目录 | `resolve_state_dir` 的 legacy 迁移，见 6.2 |
+| 老记忆数据 | `<persona_id>.json` → `memory_vault/<persona_id>.sqlite` 的一次性迁移逻辑不变（`migrate_json_to_sqlite`） |
+| 前端产物 | `frontend/assets/main-*.js` 内的 `conf_uid/conf_name/confUid/confName/ConfUid/ConfName` 全部同步为新名（含 `setConfName → setPersonaName` 这类内部状态名），与后端 WS 载荷键名保持一致 |
+
+> `migrations/from_version/*` 刻意**不做** `conf_uid` 改名 —— 它处理的是历史格式的
+> conf.yaml，必须按当年的键名读取。
+
+### 6.4 文档与品牌
+
+- `README.md` 重写为中文原创版本：概念体系表 → 人格闭环数据流图 → 心阁混合检索 →
+  快速开始 → 目录结构 → 状态与数据 → 兼容说明 → 致谢；删除冗余的 `README.CN.md`；
+- 新增 `docs/` 四篇：`README.md`（索引）、`architecture.md`（五件套与闭环实现）、
+  `naming.md`（命名体系与映射表）、`roadmap.md`（已完成 / 进行中 / 刻意不做）；
+- 原 `doc/` 目录并入 `docs/`（保留 `sample_conf/` 历史示例）；
+- `characters/README.md`、`prompts/README.md`、`backgrounds/README.md` 改写为中文并
+  补上字段说明与约定；
+- 清掉代码里的品牌残留：`mcp_hub/` 的 docstring、`migrations/core/constants.py`
+  的脚本文案、`tts/*` 的文件头路径注释；
+- 前端 `index.html` 的占位标题 `Electron` → `灵汐桌宠 · Lingxi Pet`，并补上 favicon 与描述 meta。
+
+### 6.5 验证
+
+- `ruff check .` → 全绿；`ruff format --check .` → 全绿；
+- `src/`、`migrate.py`、`run_server.py`、`desktop_pet.py` 全量 `py_compile` 通过；
+- `tests/smoke_hybrid_memory.py`（FTS5 / RRF / JSON→SQLite 迁移）与
+  `test_smoke_integration.py`（闭环 / 快照 / 档位事件）均 `ALL OK`；
+- 误伤排查：批量改名脚本曾命中 `GPT-SoVITS-v2-240821/` 这个被 gitignore 的第三方运行时
+  （把 `urllib.request.ProxyHandler` 等 5 个同名标识符改坏），已定位 16 个文件并全部回滚、
+  逐文件重新编译校验通过。**教训：批量改名必须显式排除 vendored 运行时目录。**
+
+### 6.6 保留项
+
+- `OpenLLMVTuberPlugin/`（Unreal 插件）保持不变 —— 它的模块名与 UE 资源引用强绑定，
+  改动成本远高于收益，且属于可选集成；
+- README 与 `pyproject.toml` 中保留对上游的致谢与 `Upstream` 链接（MIT 许可要求）。

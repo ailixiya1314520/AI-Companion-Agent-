@@ -25,8 +25,8 @@ from .config_manager import (
     validate_config,
 )
 from .live2d_model import Live2dModel
-from .mcpp.server_registry import ServerRegistry
-from .mcpp.tool_adapter import ToolAdapter
+from .mcp_hub.server_registry import ServerRegistry
+from .mcp_hub.tool_adapter import ToolAdapter
 from .translate.translate_factory import TranslateFactory
 from .translate.translate_interface import TranslateInterface
 from .tts.tts_factory import TTSFactory
@@ -36,21 +36,21 @@ from .vad.vad_interface import VADInterface
 
 # 进程级默认上下文（server.py 启动时登记）。工具等模块需要「当前角色的配置」
 # 时用它，避免为了拿配置而反向 import server 造成循环导入。
-_DEFAULT_CONTEXT: Optional["ServiceContext"] = None
+_DEFAULT_CONTEXT: Optional["RuntimeContext"] = None
 
 
-def set_default_context(context: "ServiceContext") -> None:
+def set_default_context(context: "RuntimeContext") -> None:
     """登记进程级默认上下文（由 WebSocketServer 初始化时调用一次）。"""
     global _DEFAULT_CONTEXT
     _DEFAULT_CONTEXT = context
 
 
-def get_default_context() -> Optional["ServiceContext"]:
+def get_default_context() -> Optional["RuntimeContext"]:
     """取进程级默认上下文；未初始化时返回 None。"""
     return _DEFAULT_CONTEXT
 
 
-class ServiceContext:
+class RuntimeContext:
     """Initializes, stores, and updates the asr, tts, and llm instances and other
     configurations for a connected client."""
 
@@ -87,7 +87,7 @@ class ServiceContext:
 
     def __str__(self):
         return (
-            f"ServiceContext:\n"
+            f"RuntimeContext:\n"
             f"  System Config: {'Loaded' if self.system_config else 'Not Loaded'}\n"
             f"    Details: {json.dumps(self.system_config.model_dump(), indent=6) if self.system_config else 'None'}\n"
             f"  Live2D Model: {self.live2d_model.model_info if self.live2d_model else 'Not Loaded'}\n"
@@ -107,14 +107,14 @@ class ServiceContext:
 
     async def close(self):
         """Clean up resources, especially the MCPClient."""
-        logger.info("Closing ServiceContext resources...")
+        logger.info("Closing RuntimeContext resources...")
         if self.mcp_client:
             logger.info(f"Closing MCPClient for context instance {id(self)}...")
             await self.mcp_client.aclose()
             self.mcp_client = None
         if self.agent_engine and hasattr(self.agent_engine, "close"):
             await self.agent_engine.close()  # Ensure agent resources are also closed
-        logger.info("ServiceContext closed.")
+        logger.info("RuntimeContext closed.")
 
     async def load_cache(
         self,
@@ -133,7 +133,7 @@ class ServiceContext:
         client_uid: str = None,
     ) -> None:
         """
-        Load the ServiceContext with the reference of the provided instances.
+        Load the RuntimeContext with the reference of the provided instances.
         Pass by reference so no reinitialization will be done.
         """
         if not character_config:
@@ -168,7 +168,7 @@ class ServiceContext:
 
     async def load_from_config(self, config: Config) -> None:
         """
-        Load the ServiceContext with the config.
+        Load the RuntimeContext with the config.
         Reinitialize the instances if the config is different.
 
         Parameters:
@@ -443,8 +443,8 @@ class ServiceContext:
                         {
                             "type": "set-model-and-conf",
                             "model_info": self.live2d_model.model_info,
-                            "conf_name": self.character_config.conf_name,
-                            "conf_uid": self.character_config.conf_uid,
+                            "persona_name": self.character_config.persona_name,
+                            "persona_id": self.character_config.persona_id,
                         }
                     )
                 )

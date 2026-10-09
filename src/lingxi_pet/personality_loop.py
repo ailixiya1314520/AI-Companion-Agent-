@@ -20,12 +20,12 @@
 事件来源：
 - ``xp_system`` 的 level-up → 触发 ``EXCITED`` mood + 在 prompt 排序里加分
 - ``affinity`` 的 tier 跃迁 → 触发 ``EXCITED`` mood + 调整 prompt 偏好
-- ``long_term_memory`` 召回的事实 → 直接进入快照
+- ``memory_core`` 召回的事实 → 直接进入快照
 - ``pet_mood`` 当前情绪 → 用于 prompt 排序
 
 组件：
 - :class:`PersonalitySnapshot` —— 当前人格的不可变视图
-- :class:`PersonalityLoop`     —— 进程级单例，跨 conf_uid 维护偏好向量
+- :class:`PersonalityLoop`     —— 进程级单例，跨 persona_id 维护偏好向量
 - :func:`get_personality_loop` —— 模块级访问入口
 """
 
@@ -39,7 +39,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from loguru import logger
 
-from .long_term_memory import MemoryFact, get_long_term_manager
+from .memory_core import MemoryFact, get_long_term_manager
 from .pet_mood import PetMood, get_pet_mood_machine
 
 
@@ -53,7 +53,7 @@ class PersonalitySnapshot:
     所有字段都为可选；子系统未启用时填默认空值。
     """
 
-    conf_uid: str = ""
+    persona_id: str = ""
     built_at: float = field(default_factory=time.time)
 
     # ---- 当前子状态 ----
@@ -200,11 +200,11 @@ class PersonalityLoop:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._listeners: List[LoopListener] = []
-        # conf_uid → 最近一次 XP 升级时间戳（用于 milestone_age_minutes 计算）
+        # persona_id → 最近一次 XP 升级时间戳（用于 milestone_age_minutes 计算）
         self._last_milestone_ts: Dict[str, float] = {}
-        # conf_uid → 最近一次 XP level（用于检测「上一刻 vs 这一刻」升级）
+        # persona_id → 最近一次 XP level（用于检测「上一刻 vs 这一刻」升级）
         self._last_xp_level: Dict[str, int] = {}
-        # conf_uid → 最近一次 affinity tier index
+        # persona_id → 最近一次 affinity tier index
         self._last_affinity_tier: Dict[str, int] = {}
 
     # ---------- 监听器 ----------
@@ -219,17 +219,17 @@ class PersonalityLoop:
             except ValueError:
                 pass
 
-    def _fire(self, conf_uid: str, payload: Dict[str, Any]) -> None:
+    def _fire(self, persona_id: str, payload: Dict[str, Any]) -> None:
         with self._lock:
             listeners = list(self._listeners)
         for fn in listeners:
             try:
-                fn(conf_uid, payload)
+                fn(persona_id, payload)
             except Exception as exc:  # noqa: BLE001
                 logger.warning(f"personality loop listener raised: {exc}")
 
     # ---------- 事件入口 ----------
-    def on_xp_event(self, conf_uid: str, payload: Dict[str, Any]) -> None:
+    def on_xp_event(self, persona_id: str, payload: Dict[str, Any]) -> None:
         """XP 事件回调（由 ``xp_system.add_listener`` 接入）。
 
         - 升级 → 记录 milestone 时间；fire listener 让其它子系统做联动
@@ -242,13 +242,13 @@ class PersonalityLoop:
 
             level_up = bool(payload.get("level_up", False))
             with self._lock:
-                self._last_xp_level[conf_uid] = level
+                self._last_xp_level[persona_id] = level
                 if level_up:
-                    self._last_milestone_ts[conf_uid] = time.time()
+                    self._last_milestone_ts[persona_id] = time.time()
 
             if level_up or unlocked:
                 self._fire(
-                    conf_uid,
+                    persona_id,
                     {
                         "kind": "xp_milestone",
                         "level_up": level_up,
@@ -261,7 +261,7 @@ class PersonalityLoop:
             logger.warning(f"personality_loop.on_xp_event failed: {exc}")
 
     def on_affinity_change(
-        self, conf_uid: str, score: int, level_name: str, tier_index: int
+        self, persona_id: str, score: int, level_name: str, tier_index: int
     ) -> None:
         """好感度变化回调（在 ``AffinityManager`` 里调）。
 
@@ -269,13 +269,13 @@ class PersonalityLoop:
         """
         try:
             with self._lock:
-                old_tier = self._last_affinity_tier.get(conf_uid, tier_index)
-                self._last_affinity_tier[conf_uid] = tier_index
+                old_tier = self._last_affinity_tier.get(persona_id, tier_index)
+                self._last_affinity_tier[persona_id] = tier_index
                 changed = old_tier != tier_index
 
             if changed:
                 self._fire(
-                    conf_uid,
+                    persona_id,
                     {
                         "kind": "affinity_tier_change",
                         "score": score,
@@ -290,7 +290,7 @@ class PersonalityLoop:
     # ---------- 偏好快照组装 ----------
     def build_snapshot(
         self,
-        conf_uid: str,
+        persona_id: str,
         *,
         query: Optional[str] = None,
         character_config: Any = None,
@@ -299,11 +299,11 @@ class PersonalityLoop:
 
         每个子系统独立 try，任何一个失败也不会让快照整体挂掉。
         """
-        snap = PersonalitySnapshot(conf_uid=conf_uid)
+        snap = PersonalitySnapshot(persona_id=persona_id)
 
         # ---- mood ----
         try:
-            state = get_pet_mood_machine().get_state(conf_uid)
+            state = get_pet_mood_machine().get_state(persona_id)
             snap.mood = state.mood.value
             snap.mood_reason = state.reason or ""
         except Exception:  # noqa: BLE001
@@ -316,7 +316,7 @@ class PersonalityLoop:
 
                 aff_cfg = getattr(character_config, "affinity_config", None)
                 if aff_cfg is not None and getattr(aff_cfg, "enabled", True):
-                    mgr = get_affinity_manager(conf_uid, aff_cfg)
+                    mgr = get_affinity_manager(persona_id, aff_cfg)
                     snap.affinity_score = int(mgr.score)
                     snap.affinity_level = mgr.level_name
                     # tier index 取 LEVELS 表里当前等级的位次
@@ -332,7 +332,7 @@ class PersonalityLoop:
                     )
                     with self._lock:
                         old = self._last_affinity_tier.get(
-                            conf_uid, snap.affinity_tier_index
+                            persona_id, snap.affinity_tier_index
                         )
                     snap.just_tier_changed = old != snap.affinity_tier_index
             except Exception:  # noqa: BLE001
@@ -344,16 +344,16 @@ class PersonalityLoop:
                 from .xp_system import get_xp_system
 
                 xp_cfg = getattr(character_config, "xp_config", None)
-                state = get_xp_system().snapshot(conf_uid, config=xp_cfg)
+                state = get_xp_system().snapshot(persona_id, config=xp_cfg)
                 snap.xp_level = int(state.get("level", 1) or 1)
                 snap.xp_total = int(state.get("total_xp", 0) or 0)
                 snap.xp_progress = float(state.get("progress_to_next", 0.0) or 0.0)
                 snap.achievements = list(state.get("achievements", []) or [])
 
                 with self._lock:
-                    old_level = self._last_xp_level.get(conf_uid, snap.xp_level)
+                    old_level = self._last_xp_level.get(persona_id, snap.xp_level)
                 snap.just_leveled_up = snap.xp_level > old_level
-                ts = self._last_milestone_ts.get(conf_uid)
+                ts = self._last_milestone_ts.get(persona_id)
                 if ts:
                     snap.milestone_age_minutes = max(0, int((time.time() - ts) / 60))
             except Exception:  # noqa: BLE001
@@ -362,9 +362,9 @@ class PersonalityLoop:
         # ---- long-term memory 召回 ----
         if character_config is not None:
             try:
-                ltm_cfg = getattr(character_config, "long_term_memory_config", None)
+                ltm_cfg = getattr(character_config, "memory_config", None)
                 if ltm_cfg is not None and getattr(ltm_cfg, "enabled", True):
-                    mgr = get_long_term_manager(conf_uid, ltm_cfg)
+                    mgr = get_long_term_manager(persona_id, ltm_cfg)
                     top_k = min(3, int(getattr(ltm_cfg, "recall_top_k", 8) or 8))
                     facts: List[MemoryFact] = (
                         mgr.search(query or "", top_k=top_k) if query else []
@@ -378,7 +378,7 @@ class PersonalityLoop:
     # ---------- 主动搭话 prompt 排序 ----------
     def select_proactive_prompt(
         self,
-        conf_uid: str,
+        persona_id: str,
         character_config: Any,
         candidates: Sequence[str],
         *,
@@ -397,7 +397,7 @@ class PersonalityLoop:
 
         try:
             snapshot = self.build_snapshot(
-                conf_uid, query="", character_config=character_config
+                persona_id, query="", character_config=character_config
             )
             ranked = rank_prompts(
                 snapshot,
@@ -421,8 +421,8 @@ class PersonalityLoop:
 
             # 用一个「知道 personality_loop」的薄包装函数注册，
             # 避免 loop 自身的 on_xp_event 出现重复引用
-            def _adapter(conf_uid: str, payload: Dict[str, Any]) -> None:
-                self.on_xp_event(conf_uid, payload)
+            def _adapter(persona_id: str, payload: Dict[str, Any]) -> None:
+                self.on_xp_event(persona_id, payload)
 
             existing = getattr(xp, "_listeners", []) or []
             if any(
@@ -446,7 +446,7 @@ class PersonalityLoop:
         默认让 ``pet_mood`` 切到 ``EXCITED``，前端会收到广播切 Live2D 表情。
         """
 
-        def _listener(conf_uid: str, payload: Dict[str, Any]) -> None:
+        def _listener(persona_id: str, payload: Dict[str, Any]) -> None:
             try:
                 kind = payload.get("kind")
                 mood = None
@@ -461,7 +461,7 @@ class PersonalityLoop:
                     mood = PetMood.EXCITED
                     reason = f"关系升到了「{payload.get('level_name', '熟悉')}」"
                 if mood is not None:
-                    get_pet_mood_machine().set_mood(conf_uid, mood, reason)
+                    get_pet_mood_machine().set_mood(persona_id, mood, reason)
             except Exception:  # noqa: BLE001
                 pass
 

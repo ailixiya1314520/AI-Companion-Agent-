@@ -15,7 +15,7 @@ Mood 枚举：
     excited   — 升级 / 完成提醒 / 完成成就
 
 监听器：模块级 PetMoodMachine 单例 + 可注册的 callback 列表。
-WebSocketHandler 在 init 时注册一个回调，用来把 mood 推送到 /client-ws。
+WsGateway 在 init 时注册一个回调，用来把 mood 推送到 /client-ws。
 """
 
 import threading
@@ -55,7 +55,7 @@ class PetMood(str, Enum):
 class PetMoodState:
     """一个角色当前的宠物情绪状态。"""
 
-    conf_uid: str
+    persona_id: str
     mood: PetMood = PetMood.IDLE
     reason: str = ""
     last_event_ts: float = 0.0
@@ -68,12 +68,12 @@ class PetMoodState:
         return d
 
 
-# 监听器签名: (conf_uid: str, state: PetMoodState) -> None
+# 监听器签名: (persona_id: str, state: PetMoodState) -> None
 MoodListener = Callable[[str, PetMoodState], None]
 
 
 class PetMoodMachine:
-    """进程级单例：按 conf_uid 维护 mood，并通知注册过的监听器。"""
+    """进程级单例：按 persona_id 维护 mood，并通知注册过的监听器。"""
 
     def __init__(self) -> None:
         self._states: Dict[str, PetMoodState] = {}
@@ -81,27 +81,27 @@ class PetMoodMachine:
         self._lock = threading.Lock()
 
     # ---------- 状态读取 ----------
-    def get_state(self, conf_uid: str) -> PetMoodState:
+    def get_state(self, persona_id: str) -> PetMoodState:
         with self._lock:
-            state = self._states.get(conf_uid)
+            state = self._states.get(persona_id)
             if state is None:
                 state = PetMoodState(
-                    conf_uid=conf_uid,
+                    persona_id=persona_id,
                     mood=PetMood.IDLE,
                     reason="",
                     last_event_ts=time.time(),
                     last_decay_ts=time.time(),
                 )
-                self._states[conf_uid] = state
+                self._states[persona_id] = state
             return state
 
-    def get_mood(self, conf_uid: str) -> PetMood:
-        return self.get_state(conf_uid).mood
+    def get_mood(self, persona_id: str) -> PetMood:
+        return self.get_state(persona_id).mood
 
     # ---------- 状态写入 ----------
     def set_mood(
         self,
-        conf_uid: str,
+        persona_id: str,
         mood: PetMood,
         reason: str = "",
         *,
@@ -109,48 +109,48 @@ class PetMoodMachine:
     ) -> PetMoodState:
         """切换 mood；notify=False 可用于静默读取/批量更新。"""
         with self._lock:
-            old = self._states.get(conf_uid)
+            old = self._states.get(persona_id)
             now = time.time()
             if old is not None and old.mood == mood and not reason:
                 # 同一情绪且没有新理由就不重复广播
                 return old
             state = PetMoodState(
-                conf_uid=conf_uid,
+                persona_id=persona_id,
                 mood=mood,
                 reason=reason or "",
                 last_event_ts=now,
                 last_decay_ts=now,
             )
-            self._states[conf_uid] = state
+            self._states[persona_id] = state
 
         if notify:
-            self._fire(conf_uid, state)
+            self._fire(persona_id, state)
         return state
 
-    def touch(self, conf_uid: str) -> None:
+    def touch(self, persona_id: str) -> None:
         """不改变 mood，但刷新 last_decay_ts（用户仍然活跃）。"""
         with self._lock:
-            state = self._states.get(conf_uid)
+            state = self._states.get(persona_id)
             if state is None:
                 state = PetMoodState(
-                    conf_uid=conf_uid,
+                    persona_id=persona_id,
                     mood=PetMood.IDLE,
                     reason="",
                     last_event_ts=time.time(),
                     last_decay_ts=time.time(),
                 )
-                self._states[conf_uid] = state
+                self._states[persona_id] = state
             else:
                 state.last_decay_ts = time.time()
 
     def decay_if_idle(
         self,
-        conf_uid: str,
+        persona_id: str,
         idle_decay_seconds: float,
     ) -> Optional[PetMoodState]:
         """如果用户已经 idle 太久了，就把 mood 拉回 IDLE。返回新状态或 None。"""
         with self._lock:
-            state = self._states.get(conf_uid)
+            state = self._states.get(persona_id)
             if state is None:
                 return None
             if state.mood == PetMood.IDLE:
@@ -165,7 +165,7 @@ class PetMoodMachine:
             state.last_decay_ts = state.last_event_ts
             new_state = state
 
-        self._fire(conf_uid, new_state)
+        self._fire(persona_id, new_state)
         return new_state
 
     # ---------- 监听器 ----------
@@ -180,7 +180,7 @@ class PetMoodMachine:
             except ValueError:
                 pass
 
-    def _fire(self, conf_uid: str, state: PetMoodState) -> None:
+    def _fire(self, persona_id: str, state: PetMoodState) -> None:
         # 拷贝一份避免回调里 add/remove 出问题
         with self._lock:
             listeners = list(self._listeners)
@@ -188,7 +188,7 @@ class PetMoodMachine:
             try:
                 # 监听器可能是 async 函数：交给 fire_and_forget 调度，
                 # 否则协程永远不会被 await，前端收不到情绪变化
-                fire_and_forget(fn(conf_uid, state))
+                fire_and_forget(fn(persona_id, state))
             except Exception as exc:  # noqa: BLE001
                 # 监听器里抛错不能让机器坏掉
                 import logging
@@ -196,7 +196,7 @@ class PetMoodMachine:
                 logging.getLogger(__name__).warning("pet mood listener raised: %s", exc)
 
     def snapshot_all(self) -> Dict[str, Dict[str, Any]]:
-        """调试用：所有 conf_uid 当前的 mood 快照。"""
+        """调试用：所有 persona_id 当前的 mood 快照。"""
         with self._lock:
             return {k: v.to_dict() for k, v in self._states.items()}
 
@@ -225,13 +225,13 @@ def build_mood_prompt_block(state: PetMoodState, max_chars: int = 220) -> str:
 
 
 def bind_pet_mood_to_context(context: Any) -> str:
-    """读取 conf_uid 当前 mood 并注入到 agent._extra_system_prompt。"""
+    """读取 persona_id 当前 mood 并注入到 agent._extra_system_prompt。"""
     config = getattr(context.character_config, "pet_mood_config", None)
     if config is None or not getattr(config, "enabled", True):
         return ""
 
-    conf_uid = context.character_config.conf_uid
-    state = _machine.get_state(conf_uid)
+    persona_id = context.character_config.persona_id
+    state = _machine.get_state(persona_id)
     block = build_mood_prompt_block(
         state, max_chars=getattr(config, "prompt_max_chars", 220)
     )
@@ -261,7 +261,7 @@ def record_chat_event(context: Any, *, kind: str) -> Optional[PetMoodState]:
     if config is None or not getattr(config, "enabled", True):
         return None
 
-    conf_uid = context.character_config.conf_uid
+    persona_id = context.character_config.persona_id
     flag_attr = f"enable_{kind}" if kind != "user_idle" else "enable_user_idle"
     if not getattr(config, flag_attr, True):
         return None
@@ -273,4 +273,4 @@ def record_chat_event(context: Any, *, kind: str) -> Optional[PetMoodState]:
         "user_idle": (PetMood.IDLE, "用户长时间静默"),
     }
     mood, reason = mapping.get(kind, (PetMood.IDLE, ""))
-    return _machine.set_mood(conf_uid, mood, reason)
+    return _machine.set_mood(persona_id, mood, reason)

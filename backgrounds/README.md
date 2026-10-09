@@ -1,2 +1,7 @@
-This directory contains the background images for Open-LLM-VTuber.
-You can put more images into this directory. You can switch between them in the frontend UI.
+# 背景图（backgrounds）
+
+这里放桌面宠物窗口的背景图，可以在前端界面里切换。
+
+- 支持 `jpeg` / `jpg` / `png`，建议分辨率不超过 1920×1080 以保证加载速度；
+- 新增图片后刷新前端即可看到，无需改配置；
+- 该目录会通过 `/bg` 静态路由对外提供。

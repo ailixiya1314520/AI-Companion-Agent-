@@ -7,14 +7,12 @@
 # 1. 用户私有配置（首次运行由 config_templates/ 自动生成）
 # -----------------------------------------------------------------------------
 conf.yaml
-<<<<<<< HEAD
 conf.yaml.*
 conf.*.yaml
 !config_templates/conf.*.yaml
 openapi_assistants.json
 openapi_memgpt.json
 mem.json
-=======
 
 # ignore non-default background images
 /backgrounds/*
@@ -39,7 +37,6 @@ avatars/*
 # Python files
 __pycache__/
 *.pyc
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5
 lab.py
 
 # -----------------------------------------------------------------------------
@@ -79,6 +76,9 @@ legacy/
 # -----------------------------------------------------------------------------
 affinity_state/
 long_term_memory/
+bond_state/
+memory_vault/
+growth_state/
 language_state/
 xp_state/
 reminders/
@@ -192,7 +192,6 @@ dist_pet/
 .cursor/
 .aider*
 
-<<<<<<< HEAD
 # -----------------------------------------------------------------------------
 # 14. Unreal Engine 插件构建产物（源码 OpenLLMVTuberPlugin/ 仍需入库）
 # -----------------------------------------------------------------------------
@@ -215,7 +214,6 @@ OpenLLMVTuberPlugin/DerivedDataCache/
 ehthumbs.db
 Thumbs.db
 desktop.ini
-=======
 *.exe
 
 tmp/
@@ -223,4 +221,3 @@ private/
 mcp_servers.json
 
 .vscode/
->>>>>>> 992309c0aa19845960228f880013d4685fde93b5

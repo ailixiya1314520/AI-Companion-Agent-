@@ -1,4 +1,4 @@
-# src/open_llm_vtuber/tts/openai_tts.py
+# src/lingxi_pet/tts/openai_tts.py
 import os
 import sys
 from pathlib import Path

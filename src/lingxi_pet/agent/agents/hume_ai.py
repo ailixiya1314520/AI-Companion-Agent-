@@ -7,7 +7,7 @@ from typing import AsyncIterator, Optional
 import websockets
 from loguru import logger
 
-from ...chat_history_manager import get_metadata, update_metadate
+from ...history_store import get_metadata, update_metadate
 from ..input_types import BatchInput
 from ..output_types import Actions, AudioOutput, DisplayText
 from .agent_interface import AgentInterface
@@ -47,7 +47,7 @@ class HumeAIAgent(AgentInterface):
         self._connected = False
         self._chat_group_id = None
         self._idle_timer = None
-        self._current_conf_uid = None
+        self._current_persona_id = None
         self._current_history_uid = None
 
         # Create cache directory if it doesn't exist
@@ -89,7 +89,7 @@ class HumeAIAgent(AgentInterface):
 
                 if not resume_chat_group_id and self._current_history_uid:
                     update_metadate(
-                        self._current_conf_uid,
+                        self._current_persona_id,
                         self._current_history_uid,
                         {"resume_id": new_chat_group_id, "agent_type": self.AGENT_TYPE},
                     )
@@ -120,18 +120,18 @@ class HumeAIAgent(AgentInterface):
         if not self._connected or not self._ws or self._ws.closed:
             await self.connect(self._chat_group_id)
 
-    def set_memory_from_history(self, conf_uid: str, history_uid: str) -> None:
+    def set_memory_from_history(self, persona_id: str, history_uid: str) -> None:
         """
         Set chat group ID based on history
 
         Args:
-            conf_uid: Configuration ID
+            persona_id: Configuration ID
             history_uid: History ID
         """
-        self._current_conf_uid = conf_uid
+        self._current_persona_id = persona_id
         self._current_history_uid = history_uid
 
-        metadata = get_metadata(conf_uid, history_uid)
+        metadata = get_metadata(persona_id, history_uid)
 
         agent_type = metadata.get("agent_type")
         if agent_type and agent_type != self.AGENT_TYPE:

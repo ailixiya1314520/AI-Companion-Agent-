@@ -351,7 +351,7 @@ def get_desktop_snapshot() -> DesktopSnapshot:
 
 
 # --------------------------------------------------------------------------- #
-# 注入到 ServiceContext
+# 注入到 RuntimeContext
 # --------------------------------------------------------------------------- #
 def bind_desktop_context_to_context(context: Any) -> str:
     """

@@ -3,7 +3,7 @@ Configuration models for the "companion" features:
 - ProactiveConfig: let the AI speak up on its own when the user is idle.
 - AffinityConfig: a persistent affinity/favorability score that biases the
   character's tone towards the user.
-- LongTermMemoryConfig: cross-session memory of facts/preferences/relationships.
+- MemoryConfig: cross-session memory of facts/preferences/relationships.
 - DesktopAwarenessConfig: observe foreground app / window title / cursor
   region and inject a compact snippet into the system prompt.
 - PetMoodConfig: maintain a mood state machine that drives Live2D expressions
@@ -214,7 +214,7 @@ class AffinityConfig(I18nMixin, BaseModel):
     }
 
 
-class LongTermMemoryConfig(I18nMixin, BaseModel):
+class MemoryConfig(I18nMixin, BaseModel):
     """长期记忆：跨会话记录用户说过的事实 / 偏好 / 关系 / 待办，每轮自动召回注入提示。
 
     支持三种 backend：

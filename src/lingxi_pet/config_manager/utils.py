@@ -146,7 +146,7 @@ def scan_config_alts_directory(config_alts_dir: str) -> list[dict]:
         {
             "filename": "conf.yaml",
             "name": default_config.get("character_config", {}).get(
-                "conf_name", "conf.yaml"
+                "persona_name", "conf.yaml"
             )
             if default_config
             else "conf.yaml",
@@ -162,7 +162,7 @@ def scan_config_alts_directory(config_alts_dir: str) -> list[dict]:
                     {
                         "filename": file,
                         "name": config.get("character_config", {}).get(
-                            "conf_name", file
+                            "persona_name", file
                         )
                         if config
                         else file,

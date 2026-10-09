@@ -1,4 +1,7 @@
-"""MCP Server Manager for Open-LLM-Vtuber."""
+"""MCP 服务器注册表（灵汐桌宠的 MCP Hub 子模块）。
+
+负责读 ``mcp_servers.json``、校验服务器配置、按名字取服务器定义。
+"""
 
 import json
 import shutil

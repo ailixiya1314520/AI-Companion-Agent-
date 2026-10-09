@@ -1,14 +1,14 @@
 # config_manager/character.py
 from typing import ClassVar, Dict
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from .agent import AgentConfig
 from .asr import ASRConfig
 from .companion import (
     AffinityConfig,
     DesktopAwarenessConfig,
-    LongTermMemoryConfig,
+    MemoryConfig,
     PersonalityLoopConfig,
     PetMoodConfig,
     ProactiveConfig,
@@ -24,8 +24,8 @@ from .vad import VADConfig
 class CharacterConfig(I18nMixin):
     """Character configuration settings."""
 
-    conf_name: str = Field(..., alias="conf_name")
-    conf_uid: str = Field(..., alias="conf_uid")
+    persona_name: str = Field(..., alias="persona_name")
+    persona_id: str = Field(..., alias="persona_id")
     live2d_model_name: str = Field(..., alias="live2d_model_name")
     character_name: str = Field(default="", alias="character_name")
     human_name: str = Field(default="Human", alias="human_name")
@@ -46,8 +46,8 @@ class CharacterConfig(I18nMixin):
     affinity_config: AffinityConfig = Field(
         default_factory=AffinityConfig, alias="affinity_config"
     )
-    long_term_memory_config: LongTermMemoryConfig = Field(
-        default_factory=LongTermMemoryConfig, alias="long_term_memory_config"
+    memory_config: MemoryConfig = Field(
+        default_factory=MemoryConfig, alias="memory_config"
     )
     # 桌宠增强 (2026-09)：桌面感知 / 情感反馈 / XP 养成 / 自然语言提醒
     desktop_awareness_config: DesktopAwarenessConfig = Field(
@@ -65,11 +65,30 @@ class CharacterConfig(I18nMixin):
         default_factory=PersonalityLoopConfig, alias="personality_loop_config"
     )
 
+    #: v1.1.x 及更早版本的 conf.yaml 字段名 → 现行字段名。
+    #: 键名升级过一次（conf_uid → persona_id 等），这里保证老配置文件仍能直接加载。
+    LEGACY_KEYS: ClassVar[Dict[str, str]] = {
+        "conf_uid": "persona_id",
+        "conf_name": "persona_name",
+        "long_term_memory_config": "memory_config",
+    }
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_legacy_keys(cls, data):
+        """兼容老版本角色配置：老键名自动映射到新键名（不覆盖已存在的新键）。"""
+        if not isinstance(data, dict):
+            return data
+        for old, new in cls.LEGACY_KEYS.items():
+            if old in data and new not in data:
+                data[new] = data.pop(old)
+        return data
+
     DESCRIPTIONS: ClassVar[Dict[str, Description]] = {
-        "conf_name": Description(
+        "persona_name": Description(
             en="Name of the character configuration", zh="角色配置名称"
         ),
-        "conf_uid": Description(
+        "persona_id": Description(
             en="Unique identifier for the character configuration",
             zh="角色配置唯一标识符",
         ),
@@ -112,7 +131,7 @@ class CharacterConfig(I18nMixin):
             en="Settings for the affinity / favorability system",
             zh="好感度系统配置",
         ),
-        "long_term_memory_config": Description(
+        "memory_config": Description(
             en="Settings for the cross-session long-term memory",
             zh="跨会话长期记忆配置",
         ),
@@ -144,6 +163,6 @@ class CharacterConfig(I18nMixin):
 
     @field_validator("character_name")
     def set_default_character_name(cls, v, values):
-        if not v and "conf_name" in values:
-            return values["conf_name"]
+        if not v and "persona_name" in values:
+            return values["persona_name"]
         return v

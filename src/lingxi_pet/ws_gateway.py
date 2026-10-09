@@ -16,12 +16,6 @@ from .chat_group import (
     handle_client_disconnect,
     handle_group_operation,
 )
-from .chat_history_manager import (
-    create_new_history,
-    delete_history,
-    get_history,
-    get_history_list,
-)
 from .config_manager.utils import scan_bg_directory, scan_config_alts_directory
 from .conversations.conversation_handler import (
     handle_conversation_trigger,
@@ -31,10 +25,16 @@ from .conversations.conversation_handler import (
 )
 from .conversations.proactive import ProactiveCompanion
 from .conversations.proactive_context import build_proactive_context
+from .history_store import (
+    create_new_history,
+    delete_history,
+    get_history,
+    get_history_list,
+)
 from .language_settings import bind_language_to_context
 from .message_handler import message_handler
 from .pet_mood import get_pet_mood_machine
-from .service_context import ServiceContext
+from .runtime_context import RuntimeContext
 from .utils.stream_audio import prepare_audio_payload
 from .xp_system import get_xp_system
 
@@ -71,7 +71,7 @@ class WSMessage(TypedDict, total=False):
     display_text: Optional[dict]
 
 
-class WebSocketHandler:
+class WsGateway:
     """Handles WebSocket connections and message routing"""
 
     # 这些消息代表「用户还在活动」，会重置空闲主动搭话的计时器
@@ -85,12 +85,12 @@ class WebSocketHandler:
     }
 
     def __init__(
-        self, server_instance: "WebSocketServer", default_context_cache: ServiceContext
+        self, server_instance: "WebSocketServer", default_context_cache: RuntimeContext
     ):
         """Initialize the WebSocket handler with default context and server instance."""
         self.server = server_instance
         self.client_connections: Dict[str, WebSocket] = {}
-        self.client_contexts: Dict[str, ServiceContext] = {}
+        self.client_contexts: Dict[str, RuntimeContext] = {}
         # 二级展示端（如 /pet/chat 独立聊天窗）：只收发文本，不播语音不驱动作
         self.secondary_clients: set = set()
         self.chat_group_manager = ChatGroupManager()
@@ -147,17 +147,17 @@ class WebSocketHandler:
 
         由于 pet_mood / xp_system 都是模块级单例，整进程只需要注册一次。
         """
-        if WebSocketHandler._EVENTS_REGISTERED:
+        if WsGateway._EVENTS_REGISTERED:
             return
-        WebSocketHandler._EVENTS_REGISTERED = True
+        WsGateway._EVENTS_REGISTERED = True
         get_pet_mood_machine().add_listener(self._on_pet_mood_change)
         get_xp_system().add_listener(self._on_xp_event)
 
-    async def _on_pet_mood_change(self, conf_uid: str, state) -> None:
-        """桌宠情绪变化：广播给该 conf_uid 当前所有业务前端。"""
+    async def _on_pet_mood_change(self, persona_id: str, state) -> None:
+        """桌宠情绪变化：广播给该 persona_id 当前所有业务前端。"""
         payload = {
             "type": "pet-mood",
-            "conf_uid": conf_uid,
+            "persona_id": persona_id,
             "mood": state.mood.value
             if hasattr(state.mood, "value")
             else str(state.mood),
@@ -166,24 +166,24 @@ class WebSocketHandler:
             "reason": state.reason,
             "ts": state.last_event_ts,
         }
-        await self._broadcast_to_clients_with_conf_uid(conf_uid, payload)
+        await self._broadcast_to_clients_with_persona_id(persona_id, payload)
 
-    async def _on_xp_event(self, conf_uid: str, payload: Dict[str, Any]) -> None:
+    async def _on_xp_event(self, persona_id: str, payload: Dict[str, Any]) -> None:
         """XP / 等级 / 成就事件：广播给业务前端。"""
         # payload 由 xp_system.record_event 返回，结构稳定：
         #   event / xp_delta / new_total / level / previous_level /
         #   level_up / achievements_unlocked / achievements_total
-        message = {"type": "xp-event", "conf_uid": conf_uid, **payload}
-        await self._broadcast_to_clients_with_conf_uid(conf_uid, message)
+        message = {"type": "xp-event", "persona_id": persona_id, **payload}
+        await self._broadcast_to_clients_with_persona_id(persona_id, message)
 
-    async def _broadcast_to_clients_with_conf_uid(
-        self, conf_uid: str, message: Dict[str, Any]
+    async def _broadcast_to_clients_with_persona_id(
+        self, persona_id: str, message: Dict[str, Any]
     ) -> None:
-        """把消息广播给当前连接到 /client-ws 且上下文角色为 conf_uid 的所有前端。"""
+        """把消息广播给当前连接到 /client-ws 且上下文角色为 persona_id 的所有前端。"""
         text = json.dumps(message, ensure_ascii=False)
         for client_uid, context in list(self.client_contexts.items()):
             try:
-                if getattr(context.character_config, "conf_uid", None) != conf_uid:
+                if getattr(context.character_config, "persona_id", None) != persona_id:
                     continue
                 ws = self.client_connections.get(client_uid)
                 if ws is None:
@@ -193,12 +193,12 @@ class WebSocketHandler:
                 logger.warning(f"Broadcast to client {client_uid} failed: {exc}")
 
     async def _trigger_random_motion(
-        self, conf_uid: str, area: Optional[str] = None
+        self, persona_id: str, area: Optional[str] = None
     ) -> Optional[str]:
         """挑一个动作组，用静默音频负载广播给该角色的所有前端，触发动作切换。
 
         Args:
-            conf_uid: 角色标识
+            persona_id: 角色标识
             area: 点击到的部位（``"head"`` / ``"body"``，由前端上报的点击坐标算出）。
                 给了部位就优先用 ``model_dict.json`` 的 ``tapMotions[部位]`` 按权重抽，
                 摸头和戳身体的手感因此不同。
@@ -263,20 +263,20 @@ class WebSocketHandler:
                 return None
 
             # 连续两次不重复，避免连点时动作「卡住不动」
-            last = self._last_tap_motion.get(conf_uid)
+            last = self._last_tap_motion.get(persona_id)
             candidates = [g for g in pool if g != last] or pool
             group = random.choice(candidates)
-            self._last_tap_motion[conf_uid] = group
+            self._last_tap_motion[persona_id] = group
 
             payload = prepare_audio_payload(
                 audio_path=None,
                 display_text=None,
                 actions=Actions(motion=[group]),
             )
-            await self._broadcast_to_clients_with_conf_uid(conf_uid, payload)
+            await self._broadcast_to_clients_with_persona_id(persona_id, payload)
             logger.info(
                 f"pet tap ({area or 'random'}) -> trigger motion '{group}' "
-                f"for conf {conf_uid}"
+                f"for conf {persona_id}"
             )
             return group
         except Exception as exc:  # noqa: BLE001
@@ -292,11 +292,12 @@ class WebSocketHandler:
             context = self.client_contexts.get(client_uid)
             if context is None:
                 return
-            conf_uid = context.character_config.conf_uid
+            persona_id = context.character_config.persona_id
             # 点击 / 摸头：先触发一个随机动作反馈（与 XP 开关无关）
             if event_name in {"tap_pet", "focus_minutes"}:
                 await self._trigger_random_motion(
-                    conf_uid, area=data.get("area") if event_name == "tap_pet" else None
+                    persona_id,
+                    area=data.get("area") if event_name == "tap_pet" else None,
                 )
             xp_config = getattr(context.character_config, "xp_config", None)
             if xp_config is None or not getattr(xp_config, "enabled", True):
@@ -310,7 +311,7 @@ class WebSocketHandler:
                     getattr(xp_config, "focus_minute_xp", 1)
                 )
             payload = get_xp_system().record_event(
-                conf_uid=context.character_config.conf_uid,
+                persona_id=context.character_config.persona_id,
                 event_name=event_name
                 if event_name in {"tap_pet", "focus_minutes"}
                 else "tap_pet",
@@ -322,7 +323,7 @@ class WebSocketHandler:
                 json.dumps(
                     {
                         "type": "xp-event",
-                        "conf_uid": context.character_config.conf_uid,
+                        "persona_id": context.character_config.persona_id,
                         **payload,
                     },
                     ensure_ascii=False,
@@ -423,7 +424,7 @@ class WebSocketHandler:
         self,
         websocket: WebSocket,
         client_uid: str,
-        session_service_context: ServiceContext,
+        session_service_context: RuntimeContext,
     ):
         """Store client data and initialize group status"""
         self.client_connections[client_uid] = websocket
@@ -437,7 +438,7 @@ class WebSocketHandler:
         self,
         websocket: WebSocket,
         client_uid: str,
-        session_service_context: ServiceContext,
+        session_service_context: RuntimeContext,
     ):
         """Send initial connection messages to the client"""
         await websocket.send_text(
@@ -449,8 +450,8 @@ class WebSocketHandler:
                 {
                     "type": "set-model-and-conf",
                     "model_info": session_service_context.live2d_model.model_info,
-                    "conf_name": session_service_context.character_config.conf_name,
-                    "conf_uid": session_service_context.character_config.conf_uid,
+                    "persona_name": session_service_context.character_config.persona_name,
+                    "persona_id": session_service_context.character_config.persona_id,
                     "client_uid": client_uid,
                 }
             )
@@ -464,7 +465,7 @@ class WebSocketHandler:
 
     # ------------------------------------------------------- 空闲主动搭话
     def _schedule_proactive(
-        self, client_uid: str, context: ServiceContext, greeting: bool = False
+        self, client_uid: str, context: RuntimeContext, greeting: bool = False
     ) -> None:
         """安排（或重置）某个客户端的空闲主动搭话计时器。"""
         config = getattr(context.character_config, "proactive_config", None)
@@ -512,7 +513,7 @@ class WebSocketHandler:
             from .personality_loop import get_personality_loop
 
             return get_personality_loop().select_proactive_prompt(
-                conf_uid=context.character_config.conf_uid,
+                persona_id=context.character_config.persona_id,
                 character_config=context.character_config,
                 candidates=candidates,
             )
@@ -554,9 +555,9 @@ class WebSocketHandler:
         )
         return True
 
-    async def _init_service_context(self) -> ServiceContext:
+    async def _init_service_context(self) -> RuntimeContext:
         """Initialize service context for a new session by cloning the default context"""
-        session_service_context = ServiceContext()
+        session_service_context = RuntimeContext()
         await session_service_context.load_cache(
             config=self.default_context_cache.config.model_copy(deep=True),
             system_config=self.default_context_cache.system_config.model_copy(
@@ -756,7 +757,7 @@ class WebSocketHandler:
     ) -> None:
         """Handle request for chat history list"""
         context = self.client_contexts[client_uid]
-        histories = get_history_list(context.character_config.conf_uid)
+        histories = get_history_list(context.character_config.persona_id)
         await websocket.send_text(
             json.dumps({"type": "history-list", "histories": histories})
         )
@@ -773,14 +774,14 @@ class WebSocketHandler:
         # Update history_uid in service context
         context.history_uid = history_uid
         context.agent_engine.set_memory_from_history(
-            conf_uid=context.character_config.conf_uid,
+            persona_id=context.character_config.persona_id,
             history_uid=history_uid,
         )
 
         messages = [
             msg
             for msg in get_history(
-                context.character_config.conf_uid,
+                context.character_config.persona_id,
                 history_uid,
             )
             if msg["role"] != "system"
@@ -794,11 +795,11 @@ class WebSocketHandler:
     ) -> None:
         """Handle creation of new chat history"""
         context = self.client_contexts[client_uid]
-        history_uid = create_new_history(context.character_config.conf_uid)
+        history_uid = create_new_history(context.character_config.persona_id)
         if history_uid:
             context.history_uid = history_uid
             context.agent_engine.set_memory_from_history(
-                conf_uid=context.character_config.conf_uid,
+                persona_id=context.character_config.persona_id,
                 history_uid=history_uid,
             )
             await websocket.send_text(
@@ -820,7 +821,7 @@ class WebSocketHandler:
 
         context = self.client_contexts[client_uid]
         success = delete_history(
-            context.character_config.conf_uid,
+            context.character_config.persona_id,
             history_uid,
         )
         await websocket.send_text(
@@ -870,20 +871,20 @@ class WebSocketHandler:
                         json.dumps({"type": "control", "text": "mic-audio-end"})
                     )
 
-    def _group_connections(self, context: "ServiceContext"):
-        """同角色（conf_uid）的所有连接：[(client_uid, websocket), ...]。"""
-        conf_uid = getattr(context.character_config, "conf_uid", None)
+    def _group_connections(self, context: "RuntimeContext"):
+        """同角色（persona_id）的所有连接：[(client_uid, websocket), ...]。"""
+        persona_id = getattr(context.character_config, "persona_id", None)
         result = []
         for client_uid, ctx in list(self.client_contexts.items()):
-            if getattr(ctx.character_config, "conf_uid", None) != conf_uid:
+            if getattr(ctx.character_config, "persona_id", None) != persona_id:
                 continue
             ws = self.client_connections.get(client_uid)
             if ws is not None:
                 result.append((client_uid, ws))
         return result
 
-    def _primary_connections(self, context: "ServiceContext") -> List[WebSocket]:
-        """同角色（conf_uid）的「主前端」连接列表（桌宠窗口，排除二级展示端）。"""
+    def _primary_connections(self, context: "RuntimeContext") -> List[WebSocket]:
+        """同角色（persona_id）的「主前端」连接列表（桌宠窗口，排除二级展示端）。"""
         return [
             ws
             for client_uid, ws in self._group_connections(context)
@@ -891,7 +892,7 @@ class WebSocketHandler:
         ]
 
     def _sync_targets(
-        self, context: "ServiceContext", client_uid: str, msg_type: str
+        self, context: "RuntimeContext", client_uid: str, msg_type: str
     ) -> List[WebSocket]:
         """算出一条消息该同步给哪些连接 —— 「桌宠 + 对话框」保持一致的显示。
 
@@ -927,7 +928,7 @@ class WebSocketHandler:
         return targets
 
     def _wrap_secondary_send(
-        self, websocket: WebSocket, client_uid: str, context: "ServiceContext"
+        self, websocket: WebSocket, client_uid: str, context: "RuntimeContext"
     ):
         """发送代理：按类型把消息同步给「桌宠 + 对话框」两个窗口。"""
         handler = self

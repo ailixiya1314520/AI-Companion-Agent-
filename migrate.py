@@ -1,45 +1,45 @@
-# upgrade.py
-# 升级脚本：基于 upgrade_codes.UpgradeManager。
-# `python upgrade.py` 运行交互式升级；run_server.py 兼容导入 select_language / sync_user_config。
+# migrate.py
+# 升级脚本：基于 migrations.Migrator。
+# `python migrate.py` 运行交互式升级；run_server.py 兼容导入 select_language / sync_user_config。
 
 import time
 
-from upgrade_codes.upgrade_core.constants import TEXTS
-from upgrade_codes.upgrade_core.language import (
+from migrations.core.constants import TEXTS
+from migrations.core.language import (
     select_language,  # noqa: F401  (run_server 兼容导入)
 )
-from upgrade_codes.upgrade_manager import UpgradeManager
+from migrations.migrator import Migrator
 
-upgrade_manager: UpgradeManager | None = None
+migrator: Migrator | None = None
 
 
-def _get_manager() -> UpgradeManager:
+def _get_manager() -> Migrator:
     """懒初始化：避免在 run_server 导入本模块时重配置全局日志。"""
-    global upgrade_manager
-    if upgrade_manager is None:
-        upgrade_manager = UpgradeManager()
-        upgrade_manager.check_user_config_exists()
-    return upgrade_manager
+    global migrator
+    if migrator is None:
+        migrator = Migrator()
+        migrator.check_user_config_exists()
+    return migrator
 
 
 def sync_user_config(logger=None, lang: str | None = None) -> None:
-    """兼容旧接口：委托给 UpgradeManager 同步用户配置。"""
+    """兼容旧接口：委托给 Migrator 同步用户配置。"""
     _get_manager().sync_user_config()
 
 
 def run_upgrade():
-    upgrade_manager = _get_manager()
-    logger = upgrade_manager.logger
+    migrator = _get_manager()
+    logger = migrator.logger
     start_time = time.time()
 
-    lang = upgrade_manager.lang
+    lang = migrator.lang
     logger.info(TEXTS[lang]["welcome_message"])
     texts = TEXTS[lang]
 
     logger.info(texts["start_upgrade"])
-    upgrade_manager.log_system_info()
+    migrator.log_system_info()
 
-    if not upgrade_manager.check_git_installed():
+    if not migrator.check_git_installed():
         logger.error(texts["git_not_found"])
         return
 
@@ -47,9 +47,7 @@ def run_upgrade():
     if response != "y":
         return
 
-    success, error_msg = upgrade_manager.run_command(
-        "git rev-parse --is-inside-work-tree"
-    )
+    success, error_msg = migrator.run_command("git rev-parse --is-inside-work-tree")
     if not success:
         logger.error(texts["not_git_repo"])
         logger.error(f"Error details: {error_msg}")
@@ -57,7 +55,7 @@ def run_upgrade():
 
     # Check for unpushed commits (ahead of remote)
     logger.info(texts["checking_ahead_status"])
-    success, ahead_behind = upgrade_manager.run_command(
+    success, ahead_behind = migrator.run_command(
         "git rev-list --left-right --count HEAD...@{upstream}"
     )
     if success:
@@ -71,7 +69,7 @@ def run_upgrade():
 
     # Check for uncommitted changes
     logger.info(texts["checking_stash"])
-    success, changes = upgrade_manager.run_command("git status --porcelain")
+    success, changes = migrator.run_command("git status --porcelain")
     if not success:
         logger.error(f"Failed to check git status: {changes}")
         return
@@ -82,9 +80,7 @@ def run_upgrade():
         logger.debug(texts["detected_changes"].format(count=change_count))
         logger.warning(texts["uncommitted"])
 
-        operation, elapsed = upgrade_manager.time_operation(
-            upgrade_manager.run_command, "git stash"
-        )
+        operation, elapsed = migrator.time_operation(migrator.run_command, "git stash")
         success, output = operation
         logger.debug(
             texts["operation_time"].format(operation="git stash", time=elapsed)
@@ -98,14 +94,12 @@ def run_upgrade():
 
     # Check remote status
     logger.info(texts["checking_remote"])
-    operation, elapsed = upgrade_manager.time_operation(
-        upgrade_manager.run_command, "git fetch"
-    )
+    operation, elapsed = migrator.time_operation(migrator.run_command, "git fetch")
     success, output = operation
     logger.debug(texts["operation_time"].format(operation="git fetch", time=elapsed))
 
     if success:
-        success, ahead_behind = upgrade_manager.run_command(
+        success, ahead_behind = migrator.run_command(
             "git rev-list --left-right --count HEAD...@{upstream}"
         )
         if success:
@@ -117,9 +111,7 @@ def run_upgrade():
 
     # Pull updates
     logger.info(texts["pulling"])
-    operation, elapsed = upgrade_manager.time_operation(
-        upgrade_manager.run_command, "git pull"
-    )
+    operation, elapsed = migrator.time_operation(migrator.run_command, "git pull")
     success, output = operation
     logger.debug(texts["operation_time"].format(operation="git pull", time=elapsed))
 
@@ -128,18 +120,18 @@ def run_upgrade():
         logger.error(f"Error details: {output}")
         if has_changes:
             logger.warning(texts["restoring"])
-            success, restore_output = upgrade_manager.run_command("git stash pop")
+            success, restore_output = migrator.run_command("git stash pop")
             if not success:
                 logger.error(f"Failed to restore changes: {restore_output}")
         return
 
     # Update submodules
-    submodules = upgrade_manager.get_submodule_list()
+    submodules = migrator.get_submodule_list()
     if submodules:
         logger.info(texts["updating_submodules"])
 
-        operation, elapsed = upgrade_manager.time_operation(
-            upgrade_manager.run_command, "git submodule update --init --recursive"
+        operation, elapsed = migrator.time_operation(
+            migrator.run_command, "git submodule update --init --recursive"
         )
         success, output = operation
         logger.debug(
@@ -158,13 +150,13 @@ def run_upgrade():
         logger.info(texts["no_submodules"])
 
     # Update config
-    upgrade_manager.sync_user_config()
-    upgrade_manager.update_user_config()
+    migrator.sync_user_config()
+    migrator.update_user_config()
 
     if has_changes:
         logger.warning(texts["restoring"])
-        operation, elapsed = upgrade_manager.time_operation(
-            upgrade_manager.run_command, "git stash pop"
+        operation, elapsed = migrator.time_operation(
+            migrator.run_command, "git stash pop"
         )
         success, output = operation
         logger.debug(

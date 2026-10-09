@@ -3,15 +3,15 @@ from pathlib import Path
 
 from packaging.version import parse as parse_version
 
-from upgrade_codes.from_version.v_1_1_1 import to_v_1_2_1
-from upgrade_codes.upgrade_core.constants import UPGRADE_TEXTS, USER_CONF
+from migrations.core.constants import MIGRATION_TEXTS, USER_CONF
+from migrations.from_version.v_1_1_1 import to_v_1_2_1
 
 
-class VersionUpgradeManager:
+class VersionMigrator:
     def __init__(self, language, logger):
         self.logger = logger
         self.language = language
-        self.log_texts = UPGRADE_TEXTS.get(language, UPGRADE_TEXTS["en"])
+        self.log_texts = MIGRATION_TEXTS.get(language, MIGRATION_TEXTS["en"])
         self.indent_spaces = 4
         self.user_config = USER_CONF
 

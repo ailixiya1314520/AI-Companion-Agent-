@@ -4,8 +4,8 @@ from loguru import logger
 
 from prompts import prompt_loader
 
-from ...chat_history_manager import get_history
 from ...config_manager import TTSPreprocessorConfig
+from ...history_store import get_history
 from ..input_types import BatchInput, ImageSource, TextSource
 from ..output_types import DisplayText, SentenceOutput
 from ..stateless_llm.stateless_llm_interface import StatelessLLMInterface
@@ -207,9 +207,9 @@ class BasicMemoryAgent(AgentInterface):
 
         self._memory.append(message_data)
 
-    def set_memory_from_history(self, conf_uid: str, history_uid: str) -> None:
+    def set_memory_from_history(self, persona_id: str, history_uid: str) -> None:
         """Load memory from chat history."""
-        messages = get_history(conf_uid, history_uid)
+        messages = get_history(persona_id, history_uid)
 
         self._memory = []
         for msg in messages:

@@ -5,7 +5,7 @@ from typing import Any, Callable, Deque, Dict, Optional
 from loguru import logger
 
 
-class ProxyMessageQueue:
+class ProxyQueue:
     """
     Manages message queuing and consumption for the proxy handler.
     Implements a producer-consumer pattern with conversation state awareness.

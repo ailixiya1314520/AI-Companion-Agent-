@@ -7,9 +7,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.lingxi_pet.long_term_memory import MemoryFact
-from src.lingxi_pet.long_term_memory_hybrid import (
-    HybridMemoryManager,
+from src.lingxi_pet.memory_core import MemoryFact
+from src.lingxi_pet.memory_hybrid import (
+    HybridMemory,
     SqliteFtsIndex,
     fts5_available,
     migrate_json_to_sqlite,
@@ -41,7 +41,7 @@ def main() -> None:
     fused = rrf_fuse([["a", "b", "c", "d"], ["c", "a", "e"]], k0=60)
     print(f"RRF top: {sorted(fused.items(), key=lambda kv: -kv[1])[:5]}")
 
-    # full HybridMemoryManager roundtrip
+    # full HybridMemory roundtrip
     cfg = type(
         "C",
         (),
@@ -53,7 +53,7 @@ def main() -> None:
             "max_embed_facts": 500,
         },
     )()
-    mgr = HybridMemoryManager(uid, cfg, state_dir=state_dir, mode="fts5")
+    mgr = HybridMemory(uid, cfg, state_dir=state_dir, mode="fts5")
     hits = mgr.search("草莓")
     print(f"Hybrid search('草莓'): {[(f.text, f.category) for f in hits]}")
     mgr.close()
@@ -64,7 +64,7 @@ def main() -> None:
     json_path = os.path.join(state_dir, f"{uid}.json")
     with open(json_path, "w", encoding="utf-8") as f:
         f.write(
-            '{"conf_uid":"unit_test_uid","facts":[{"text":"导入测试 1","category":"misc","weight":1.0,"id":"m1","added_at":"2026-01-01T00:00:00","hits":0,"last_hit_at":null}]}'
+            '{"persona_id":"unit_test_uid","facts":[{"text":"导入测试 1","category":"misc","weight":1.0,"id":"m1","added_at":"2026-01-01T00:00:00","hits":0,"last_hit_at":null}]}'
         )
     sqlite_path = f"{uid}.sqlite"
     n = migrate_json_to_sqlite(uid, json_path=json_path, sqlite_path=sqlite_path)

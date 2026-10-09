@@ -8,10 +8,10 @@ from fastapi import WebSocket
 from loguru import logger
 from starlette.websockets import WebSocketDisconnect
 
-from .proxy_message_queue import ProxyMessageQueue
+from .proxy_queue import ProxyQueue
 
 
-class ProxyHandler:
+class ProxyBridge:
     """
     A proxy handler that allows multiple clients to connect through a single WebSocket connection to the server.
     This enables scenarios like having a web client and a live platform both connected to the same VTuber server.
@@ -32,7 +32,7 @@ class ProxyHandler:
         self.lock = asyncio.Lock()
 
         # Initialize message queue manager
-        self.message_queue = ProxyMessageQueue()
+        self.message_queue = ProxyQueue()
         self._heartbeat_task: Optional[asyncio.Task] = None
         self._running = True
         self._session: Optional[aiohttp.ClientSession] = None

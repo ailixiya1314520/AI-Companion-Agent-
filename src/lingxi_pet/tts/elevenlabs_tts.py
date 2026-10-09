@@ -1,4 +1,4 @@
-# src/open_llm_vtuber/tts/elevenlabs_tts.py
+# src/lingxi_pet/tts/elevenlabs_tts.py
 import os
 from pathlib import Path
 

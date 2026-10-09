@@ -52,7 +52,7 @@ class LettaAgent(AgentInterface):
             )
         )
 
-    def set_memory_from_history(self, conf_uid: str, history_uid: str) -> None:
+    def set_memory_from_history(self, persona_id: str, history_uid: str) -> None:
         # The Letta Server automatically stores historical messages, so this part is not needed
         pass
 

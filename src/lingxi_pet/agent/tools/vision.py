@@ -31,9 +31,9 @@ _DEFAULT_PROMPT = (
 
 
 def _resolve_character_config() -> Optional[Any]:
-    """拿到当前角色的配置对象（优先运行中的 ServiceContext，退化读 conf.yaml）。"""
+    """拿到当前角色的配置对象（优先运行中的 RuntimeContext，退化读 conf.yaml）。"""
     try:
-        from ...service_context import get_default_context
+        from ...runtime_context import get_default_context
 
         context = get_default_context()
         character_config = getattr(context, "character_config", None)

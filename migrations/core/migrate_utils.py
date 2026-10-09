@@ -5,10 +5,10 @@ import sys
 import time
 from typing import Any, Callable
 
-from upgrade_codes.upgrade_core.constants import TEXTS, TEXTS_COMPARE
+from migrations.core.constants import TEXTS, TEXTS_COMPARE
 
 
-class UpgradeUtility:
+class MigrationUtility:
     def __init__(self, logger, lang):
         self.logger = logger
         self.lang = lang

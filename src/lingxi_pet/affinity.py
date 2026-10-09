@@ -1,7 +1,7 @@
 """
 好感度系统（Affinity）。
 
-- 每个角色（conf_uid）一份长期状态，保存在 `affinity_state/<conf_uid>.json`。
+- 每个角色（persona_id）一份长期状态，保存在 `bond_state/<persona_id>.json`。
 - 用户每说一句话，按规则增减好感度；长期不聊天会自然衰减。
 - 好感度会被翻译成一段系统提示词，逐轮注入 Agent，从而影响角色的语气与亲密度。
 
@@ -9,7 +9,7 @@
 
 监听器机制（自进化人格闭环需要）：
 - 其它模块通过 ``add_listener(fn)`` 订阅 ``tier_change`` / ``daily_decay`` 事件
-- ``fn(conf_uid, payload)`` 是同步签名（loop 内异常会被吞掉）
+- ``fn(persona_id, payload)`` 是同步签名（loop 内异常会被吞掉）
 """
 
 import json
@@ -21,10 +21,13 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from loguru import logger
 
-STATE_DIR = "affinity_state"
+from .utils.state_dir import resolve_state_dir
+
+# 「羁绊」状态目录：项目根/bond_state（旧版 affinity_state 会自动迁移过来）
+STATE_DIR = resolve_state_dir("bond_state", legacy=("affinity_state",))
 HISTORY_LIMIT = 50
 
-# 监听器签名: (conf_uid: str, payload: Dict[str, Any]) -> None
+# 监听器签名: (persona_id: str, payload: Dict[str, Any]) -> None
 AffinityListener = Callable[[str, Dict[str, Any]], None]
 _LISTENERS_LOCK = threading.Lock()
 _LISTENERS: List[AffinityListener] = []
@@ -48,19 +51,19 @@ def _iso(dt: datetime) -> str:
     return dt.isoformat(timespec="seconds")
 
 
-def _safe_conf_uid(conf_uid: str) -> str:
-    """把 conf_uid 清洗成安全的文件名。"""
-    cleaned = re.sub(r"[^\w\-_\u4e00-\u9fff]", "_", conf_uid or "")
+def _safe_persona_id(persona_id: str) -> str:
+    """把 persona_id 清洗成安全的文件名。"""
+    cleaned = re.sub(r"[^\w\-_\u4e00-\u9fff]", "_", persona_id or "")
     return cleaned or "default"
 
 
 class AffinityManager:
     """管理单个角色的好感度状态。"""
 
-    def __init__(self, conf_uid: str, config: Any):
-        self.conf_uid = conf_uid
+    def __init__(self, persona_id: str, config: Any):
+        self.persona_id = persona_id
         self._config = config
-        self._path = os.path.join(STATE_DIR, f"{_safe_conf_uid(conf_uid)}.json")
+        self._path = os.path.join(STATE_DIR, f"{_safe_persona_id(persona_id)}.json")
         self._score: int = int(getattr(config, "start_score", 20))
         self._history: List[Dict[str, Any]] = []
         self._last_interaction: Optional[str] = None
@@ -87,7 +90,7 @@ class AffinityManager:
                 self._last_interaction = data.get("last_interaction")
                 self._updated_at = data.get("updated_at")
         except Exception as e:  # 损坏的状态文件不应该让服务器起不来
-            logger.warning(f"Failed to load affinity state for {self.conf_uid}: {e}")
+            logger.warning(f"Failed to load affinity state for {self.persona_id}: {e}")
         self._apply_absence_decay()
 
     def save(self) -> None:
@@ -96,7 +99,7 @@ class AffinityManager:
             with open(self._path, "w", encoding="utf-8") as f:
                 json.dump(
                     {
-                        "conf_uid": self.conf_uid,
+                        "persona_id": self.persona_id,
                         "score": self._score,
                         "level": self.level_name,
                         "history": self._history[-HISTORY_LIMIT:],
@@ -108,7 +111,7 @@ class AffinityManager:
                     indent=2,
                 )
         except Exception as e:
-            logger.warning(f"Failed to save affinity state for {self.conf_uid}: {e}")
+            logger.warning(f"Failed to save affinity state for {self.persona_id}: {e}")
 
     # ------------------------------------------------------- 衰减 / 增减
     def _apply_absence_decay(self) -> None:
@@ -167,7 +170,7 @@ class AffinityManager:
         tier_after = self._tier_index(self._score)
         if tier_after != tier_before:
             _fire_listeners(
-                self.conf_uid,
+                self.persona_id,
                 {
                     "kind": "tier_change",
                     "score": self._score,
@@ -233,7 +236,7 @@ class AffinityManager:
     def snapshot(self) -> Dict[str, Any]:
         self.load()
         return {
-            "conf_uid": self.conf_uid,
+            "persona_id": self.persona_id,
             "score": self.score,
             "level": self.level_name,
             "hint": self.level_hint,
@@ -247,12 +250,12 @@ class AffinityManager:
 _MANAGERS: Dict[str, AffinityManager] = {}
 
 
-def get_affinity_manager(conf_uid: str, config: Any) -> AffinityManager:
+def get_affinity_manager(persona_id: str, config: Any) -> AffinityManager:
     """取得（并缓存）某个角色的好感度管理器。"""
-    key = _safe_conf_uid(conf_uid)
+    key = _safe_persona_id(persona_id)
     manager = _MANAGERS.get(key)
     if manager is None:
-        manager = AffinityManager(conf_uid, config)
+        manager = AffinityManager(persona_id, config)
         _MANAGERS[key] = manager
     else:
         # 配置可能被热切换，刷新引用但不重置已加载的分数
@@ -279,12 +282,12 @@ def remove_listener(fn: AffinityListener) -> None:
             pass
 
 
-def _fire_listeners(conf_uid: str, payload: Dict[str, Any]) -> None:
+def _fire_listeners(persona_id: str, payload: Dict[str, Any]) -> None:
     with _LISTENERS_LOCK:
         listeners = list(_LISTENERS)
     for fn in listeners:
         try:
-            fn(conf_uid, payload)
+            fn(persona_id, payload)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"affinity listener raised: {exc}")
 
@@ -310,7 +313,7 @@ def bind_affinity_to_context(
                 agent.set_extra_prompt_section("affinity", "")
             return 0
 
-        manager = get_affinity_manager(character_config.conf_uid, config)
+        manager = get_affinity_manager(character_config.persona_id, config)
         delta = 0
         if register_message:
             delta = manager.register_user_message(register_message)

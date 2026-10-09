@@ -11,7 +11,7 @@
   每轮自动注入的那几条；
 - ``forget_memory``：用户要求「忘掉这件事」时精确删除。
 
-与规则抽取共用 ``long_term_memory/<conf_uid>.json`` 同一份存储，互不冲突。
+与规则抽取共用 ``memory_vault/<persona_id>.json`` 同一份存储，互不冲突。
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from loguru import logger
 
 from .registry import Tool
 
-# 类别与 long_term_memory.CATEGORIES 保持一致（供 schema 枚举展示）
+# 类别与 memory_core.CATEGORIES 保持一致（供 schema 枚举展示）
 _CATEGORY_LABELS = {
     "identity": "身份（名字、职业、年龄等）",
     "preference": "偏好（喜欢 / 讨厌什么）",
@@ -34,9 +34,9 @@ _CATEGORY_LABELS = {
 
 
 def _resolve_character_config() -> Optional[Any]:
-    """拿到当前角色配置（优先运行中的 ServiceContext，退化读 conf.yaml）。"""
+    """拿到当前角色配置（优先运行中的 RuntimeContext，退化读 conf.yaml）。"""
     try:
-        from ...service_context import get_default_context
+        from ...runtime_context import get_default_context
 
         context = get_default_context()
         character_config = getattr(context, "character_config", None)
@@ -59,21 +59,19 @@ def _get_manager() -> Optional[Any]:
     character_config = _resolve_character_config()
     if character_config is None:
         return None
-    config = getattr(character_config, "long_term_memory_config", None)
+    config = getattr(character_config, "memory_config", None)
     if config is None or not getattr(config, "enabled", True):
         return None
-    from ...long_term_memory import get_long_term_manager
+    from ...memory_core import get_long_term_manager
 
-    return get_long_term_manager(character_config.conf_uid, config)
+    return get_long_term_manager(character_config.persona_id, config)
 
 
 def remember_fact(text: str, category: str = "misc") -> str:
     """把一条关于用户的事实写入长期记忆。"""
     manager = _get_manager()
     if manager is None:
-        return (
-            "[error] 长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）。"
-        )
+        return "[error] 长期记忆未启用（conf.yaml 里 memory_config.enabled）。"
 
     text = (text or "").strip()
     if not text:
@@ -97,9 +95,7 @@ def recall_memory(query: str = "", top_k: int = 5) -> str:
     """按关键词检索长期记忆，返回相关的条目。"""
     manager = _get_manager()
     if manager is None:
-        return (
-            "[error] 长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）。"
-        )
+        return "[error] 长期记忆未启用（conf.yaml 里 memory_config.enabled）。"
 
     query = (query or "").strip()
     if not query:
@@ -131,9 +127,7 @@ def forget_memory(keyword: str) -> str:
     """按关键词删除长期记忆里匹配的条目。"""
     manager = _get_manager()
     if manager is None:
-        return (
-            "[error] 长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）。"
-        )
+        return "[error] 长期记忆未启用（conf.yaml 里 memory_config.enabled）。"
 
     keyword = (keyword or "").strip()
     if not keyword:

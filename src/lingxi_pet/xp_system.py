@@ -7,7 +7,7 @@ XP / level / achievement system — persistent growth loop for retention.
 - 提醒完成（自动）
 - 前端上报的「专心工作分钟数」（由前端按需发）
 
-状态持久化：``xp_state/<conf_uid>.json``，删除文件即可重置。
+状态持久化：``growth_state/<persona_id>.json``，删除文件即可重置。
 
 升级时会广播 ``xp-event`` 给前端，前端可触发专属 Live2D 表情 / 粒子特效。
 """
@@ -20,6 +20,7 @@ from threading import Lock
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from .utils.async_utils import fire_and_forget
+from .utils.state_dir import resolve_state_dir
 
 
 # --------------------------------------------------------------------------- #
@@ -29,7 +30,7 @@ from .utils.async_utils import fire_and_forget
 class XPState:
     """单个角色的 XP 状态（持久化）。"""
 
-    conf_uid: str
+    persona_id: str
     total_xp: int = 0
     level: int = 1
     achievements: List[str] = field(default_factory=list)
@@ -43,7 +44,7 @@ class XPState:
         return d
 
 
-# 监听器签名: (conf_uid: str, payload: Dict[str, Any]) -> None
+# 监听器签名: (persona_id: str, payload: Dict[str, Any]) -> None
 XPListener = Callable[[str, Dict[str, Any]], None]
 
 
@@ -57,10 +58,10 @@ class XPSystem:
         self._states: Dict[str, XPState] = {}
         self._listeners: List[XPListener] = []
         self._lock = Lock()
-        # 默认存到「项目根目录 / xp_state」下，与 affinity_state / long_term_memory
-        # 这些手动创建的目录保持一致（避免落到临时 cwd 下污染环境）。
+        # 默认存到「项目根 / growth_state」，与 bond_state / memory_vault / reminders
+        # 保持一致；旧版 xp_state 目录会在首次解析时自动迁移过来。
         if state_dir is None:
-            state_dir = _default_state_dir("xp_state")
+            state_dir = resolve_state_dir("growth_state", legacy=("xp_state",))
         self._state_dir = state_dir
         try:
             os.makedirs(self._state_dir, exist_ok=True)
@@ -80,36 +81,38 @@ class XPSystem:
             except ValueError:
                 pass
 
-    def _fire(self, conf_uid: str, payload: Dict[str, Any]) -> None:
+    def _fire(self, persona_id: str, payload: Dict[str, Any]) -> None:
         with self._lock:
             listeners = list(self._listeners)
         for fn in listeners:
             try:
                 # 监听器可能是 async 函数：交给 fire_and_forget 调度，
                 # 否则协程永远不会被 await，前端收不到 XP / 升级事件
-                fire_and_forget(fn(conf_uid, payload))
+                fire_and_forget(fn(persona_id, payload))
             except Exception as exc:  # noqa: BLE001
                 import logging
 
                 logging.getLogger(__name__).warning("xp listener raised: %s", exc)
 
     # ---------- 状态访问 ----------
-    def get_state(self, conf_uid: str) -> XPState:
+    def get_state(self, persona_id: str) -> XPState:
         with self._lock:
-            state = self._states.get(conf_uid)
+            state = self._states.get(persona_id)
             if state is None:
-                state = self._load_from_disk(conf_uid) or XPState(conf_uid=conf_uid)
-                self._states[conf_uid] = state
+                state = self._load_from_disk(persona_id) or XPState(
+                    persona_id=persona_id
+                )
+                self._states[persona_id] = state
             return state
 
     def _persist(self, state: XPState) -> None:
         if not self._state_dir:
             return
-        # conf_uid 已经通过 chat_history_manager._sanitize_path_component 校验过；
-        # 这里再做一次基础校验，避免有人直接传 conf_uid 进来。
-        if not conf_uid_safe(state.conf_uid):
+        # persona_id 已经通过 history_store._sanitize_path_component 校验过；
+        # 这里再做一次基础校验，避免有人直接传 persona_id 进来。
+        if not persona_id_safe(state.persona_id):
             return
-        path = os.path.join(self._state_dir, f"{state.conf_uid}.json")
+        path = os.path.join(self._state_dir, f"{state.persona_id}.json")
         try:
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -118,17 +121,17 @@ class XPSystem:
         except OSError:
             pass  # 静默失败：磁盘 IO 不影响主流程
 
-    def _load_from_disk(self, conf_uid: str) -> Optional[XPState]:
-        if not self._state_dir or not conf_uid_safe(conf_uid):
+    def _load_from_disk(self, persona_id: str) -> Optional[XPState]:
+        if not self._state_dir or not persona_id_safe(persona_id):
             return None
-        path = os.path.join(self._state_dir, f"{conf_uid}.json")
+        path = os.path.join(self._state_dir, f"{persona_id}.json")
         if not os.path.exists(path):
             return None
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             return XPState(
-                conf_uid=conf_uid,
+                persona_id=persona_id,
                 total_xp=int(data.get("total_xp", 0)),
                 level=int(data.get("level", 1)),
                 achievements=list(data.get("achievements", [])),
@@ -150,7 +153,7 @@ class XPSystem:
     # ---------- 事件入口 ----------
     def record_event(
         self,
-        conf_uid: str,
+        persona_id: str,
         event_name: str,
         *,
         config: Any = None,
@@ -170,7 +173,7 @@ class XPSystem:
             "achievements_unlocked": List[str],
         }
         """
-        state = self.get_state(conf_uid)
+        state = self.get_state(persona_id)
         previous_level = state.level
         previous_achievements: Set[str] = set(state.achievements)
 
@@ -264,19 +267,19 @@ class XPSystem:
                 "achievements_total": list(state.achievements),
             }
 
-        self._fire(conf_uid, payload)
+        self._fire(persona_id, payload)
         return payload
 
     # ---------- 对外快照 ----------
-    def snapshot(self, conf_uid: str, config: Any = None) -> Dict[str, Any]:
-        state = self.get_state(conf_uid)
+    def snapshot(self, persona_id: str, config: Any = None) -> Dict[str, Any]:
+        state = self.get_state(persona_id)
         base_xp = int(getattr(config, "level_curve_base", 20)) if config else 20
         step_xp = int(getattr(config, "level_curve_step", 10)) if config else 10
         max_level = int(getattr(config, "max_level", 50)) if config else 50
         need = self.xp_for_next_level(state.level, base_xp, step_xp, max_level)
         progress = 1.0 if need == 0 else min(1.0, state.total_xp / need)
         return {
-            "conf_uid": state.conf_uid,
+            "persona_id": state.persona_id,
             "total_xp": state.total_xp,
             "level": state.level,
             "xp_to_next": need,
@@ -298,24 +301,11 @@ def _count_keyword_hits(text: str, keywords: List[str]) -> int:
     return sum(1 for kw in keywords if kw and kw.lower() in low)
 
 
-def conf_uid_safe(name: str) -> bool:
+def persona_id_safe(name: str) -> bool:
     """基础安全校验，避免文件名注入。"""
     if not name or len(name) > 128:
         return False
     return all(ch.isalnum() or ch in "._-" for ch in name)
-
-
-def _default_state_dir(name: str) -> str:
-    """解析到项目根目录下，避免落到临时 cwd 下污染环境。"""
-    try:
-        # src/lingxi_pet/xp_system.py → 项目根目录
-        here = os.path.abspath(os.path.dirname(__file__))
-        project_root = os.path.abspath(os.path.join(here, "..", ".."))
-        candidate = os.path.join(project_root, name)
-        os.makedirs(candidate, exist_ok=True)
-        return candidate
-    except OSError:
-        return name
 
 
 # 模块级单例

@@ -1,7 +1,7 @@
 """
 长期记忆（Long-term Memory）。
 
-按 conf_uid 给每个角色维护一份「跨会话的事实 / 偏好 / 关系 / 待办」清单，
+按 persona_id 给每个角色维护一份「跨会话的事实 / 偏好 / 关系 / 待办」清单，
 每轮对话自动召回 top-k 注入系统提示词，使角色能记住「用户的名字、爱好、
 说过要做的事、提到过的人」等不会随对话结束而消失的信息。
 
@@ -12,10 +12,10 @@
 - 接入成本最小：沿用 ``bind_affinity_to_context`` 的调用模式，新增
   ``bind_long_term_to_context`` 即可
 
-存储格式 ``long_term_memory/<conf_uid>.json``：
+存储格式 ``memory_vault/<persona_id>.json``：
 
     {
-        "conf_uid": "zh_mili_01",
+        "persona_id": "zh_mili_01",
         "facts": [
             {
                 "id": "uuid",
@@ -44,7 +44,10 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from loguru import logger
 
-STATE_DIR = "long_term_memory"
+from .utils.state_dir import resolve_state_dir
+
+# 「心阁」状态目录：项目根/memory_vault（旧版 long_term_memory 会自动迁移过来）
+STATE_DIR = resolve_state_dir("memory_vault", legacy=("long_term_memory",))
 
 # 类别：影响检索权重与展示排序
 CATEGORIES = ("identity", "preference", "event", "relationship", "task", "misc")
@@ -68,9 +71,9 @@ def _iso(dt: datetime) -> str:
     return dt.isoformat(timespec="seconds")
 
 
-def _safe_conf_uid(conf_uid: str) -> str:
-    """把 conf_uid 清洗成安全的文件名。"""
-    cleaned = re.sub(r"[^\w\-_\u4e00-\u9fff]", "_", conf_uid or "")
+def _safe_persona_id(persona_id: str) -> str:
+    """把 persona_id 清洗成安全的文件名。"""
+    cleaned = re.sub(r"[^\w\-_\u4e00-\u9fff]", "_", persona_id or "")
     return cleaned or "default"
 
 
@@ -158,13 +161,13 @@ class MemoryFact:
         return score
 
 
-class LongTermMemoryManager:
+class MemoryCore:
     """管理单个角色的长期记忆。"""
 
-    def __init__(self, conf_uid: str, config: Any):
-        self.conf_uid = conf_uid
+    def __init__(self, persona_id: str, config: Any):
+        self.persona_id = persona_id
         self._config = config
-        self._path = os.path.join(STATE_DIR, f"{_safe_conf_uid(conf_uid)}.json")
+        self._path = os.path.join(STATE_DIR, f"{_safe_persona_id(persona_id)}.json")
         self._facts: List[MemoryFact] = []
         self._loaded = False
         # 写盘去抖：短时间内多次 ``add_fact`` 只触发一次保存
@@ -189,7 +192,9 @@ class LongTermMemoryManager:
                     if isinstance(item, dict)
                 ]
         except Exception as e:  # 损坏的记忆文件不应该让服务起不来
-            logger.warning(f"Failed to load long-term memory for {self.conf_uid}: {e}")
+            logger.warning(
+                f"Failed to load long-term memory for {self.persona_id}: {e}"
+            )
             self._facts = []
 
     def save(self) -> None:
@@ -198,7 +203,7 @@ class LongTermMemoryManager:
             with open(self._path, "w", encoding="utf-8") as f:
                 json.dump(
                     {
-                        "conf_uid": self.conf_uid,
+                        "persona_id": self.persona_id,
                         "facts": [fact.to_dict() for fact in self._facts],
                         "updated_at": _iso(_now()),
                     },
@@ -207,7 +212,9 @@ class LongTermMemoryManager:
                     indent=2,
                 )
         except Exception as e:
-            logger.warning(f"Failed to save long-term memory for {self.conf_uid}: {e}")
+            logger.warning(
+                f"Failed to save long-term memory for {self.persona_id}: {e}"
+            )
 
     def schedule_save(self) -> None:
         """异步去抖保存：避免高频写入。"""
@@ -344,7 +351,7 @@ class LongTermMemoryManager:
     def snapshot(self) -> Dict[str, Any]:
         self.load()
         return {
-            "conf_uid": self.conf_uid,
+            "persona_id": self.persona_id,
             "count": len(self._facts),
             "facts": [fact.to_dict() for fact in self._facts[-20:]],
             "path": self._path,
@@ -367,18 +374,18 @@ def _resolve_backend(config: Any) -> str:
     return name if name in {"keyword", "fts5", "hybrid"} else "keyword"
 
 
-def get_long_term_manager(conf_uid: str, config: Any) -> Any:
+def get_long_term_manager(persona_id: str, config: Any) -> Any:
     """取得（并缓存）某个角色的长期记忆管理器。
 
     根据 ``config.backend`` 派发：
-    - ``keyword`` → 原版 :class:`LongTermMemoryManager`（零依赖）
-    - ``fts5``    → :class:`HybridMemoryManager`（FTS5 only）
-    - ``hybrid``  → :class:`HybridMemoryManager`（FTS5 + sentence-transformers + RRF）
+    - ``keyword`` → 原版 :class:`MemoryCore`（零依赖）
+    - ``fts5``    → :class:`HybridMemory`（FTS5 only）
+    - ``hybrid``  → :class:`HybridMemory`（FTS5 + sentence-transformers + RRF）
 
     任何 backend 都共享相同的 ``add_fact / remove_fact / search / snapshot`` API，
     上层业务（``bind_long_term_to_context`` / ``remember_from_message``）无感知。
     """
-    key = _safe_conf_uid(conf_uid)
+    key = _safe_persona_id(persona_id)
     backend = _resolve_backend(config)
     manager = _MANAGERS.get(key)
 
@@ -386,40 +393,40 @@ def get_long_term_manager(conf_uid: str, config: Any) -> Any:
         if backend in {"fts5", "hybrid"}:
             try:
                 # 懒导入避免 fts5 不可用时让整个模块加载失败
-                from .long_term_memory_hybrid import (
-                    HybridMemoryManager,
+                from .memory_hybrid import (
+                    HybridMemory,
                     migrate_json_to_sqlite,
                 )
 
-                manager = HybridMemoryManager(
-                    conf_uid=conf_uid,
+                manager = HybridMemory(
+                    persona_id=persona_id,
                     config=config,
                     mode="hybrid" if backend == "hybrid" else "fts5",
                 )
                 # 一次性把旧 JSON 迁过来
-                migrate_json_to_sqlite(conf_uid)
+                migrate_json_to_sqlite(persona_id)
             except Exception as e:  # noqa: BLE001
                 logger.warning(
-                    f"Falling back to keyword backend for {conf_uid}: hybrid init failed: {e}"
+                    f"Falling back to keyword backend for {persona_id}: hybrid init failed: {e}"
                 )
-                manager = LongTermMemoryManager(conf_uid, config)
+                manager = MemoryCore(persona_id, config)
         else:
-            manager = LongTermMemoryManager(conf_uid, config)
+            manager = MemoryCore(persona_id, config)
         _MANAGERS[key] = manager
     else:
         # 配置可能被热切换，刷新引用但不丢已加载事实
         manager._config = config
         # 如果旧 manager 是 keyword 而新配置要求 hybrid，切换
-        if backend in {"fts5", "hybrid"} and isinstance(manager, LongTermMemoryManager):
+        if backend in {"fts5", "hybrid"} and isinstance(manager, MemoryCore):
             try:
-                from .long_term_memory_hybrid import (
-                    HybridMemoryManager,
+                from .memory_hybrid import (
+                    HybridMemory,
                     migrate_json_to_sqlite,
                 )
 
-                migrate_json_to_sqlite(conf_uid)
-                manager = HybridMemoryManager(
-                    conf_uid=conf_uid,
+                migrate_json_to_sqlite(persona_id)
+                manager = HybridMemory(
+                    persona_id=persona_id,
                     config=config,
                     mode="hybrid" if backend == "hybrid" else "fts5",
                 )
@@ -442,11 +449,11 @@ def bind_long_term_to_context(
     """
     try:
         character_config = context.character_config
-        config = getattr(character_config, "long_term_memory_config", None)
+        config = getattr(character_config, "memory_config", None)
         if config is None or not getattr(config, "enabled", True):
             return []
 
-        manager = get_long_term_manager(character_config.conf_uid, config)
+        manager = get_long_term_manager(character_config.persona_id, config)
         facts = manager.search(query or "", top_k=top_k) if query else []
 
         if not facts and getattr(config, "keep_recent_on_empty", True):
@@ -471,7 +478,7 @@ def bind_long_term_to_context(
 # --------------------------------------------------------------- 轻量提取
 # 不调用额外 LLM：用规则从用户发言里识别「名字 / 偏好 / 待办 / 关系」。
 # 优点：零额外 token 成本、可控；缺点：召回率一般。
-# 后面可换成让 LLM 抽 fact 的更高质量路径（见 conf.yaml `long_term_memory_config.use_llm_extractor`）。
+# 后面可换成让 LLM 抽 fact 的更高质量路径（见 conf.yaml `memory_config.use_llm_extractor`）。
 
 _IDENTITY_PATTERNS = [
     re.compile(r"我(?:叫|的名字是|是|名字叫)\s*([\u4e00-\u9fffA-Za-z0-9_]{2,16})"),
@@ -578,12 +585,12 @@ def extract_facts_from_text(text: str) -> List[Dict[str, str]]:
 
 
 def remember_from_message(
-    conf_uid: str, config: Any, user_message: str
+    persona_id: str, config: Any, user_message: str
 ) -> List[MemoryFact]:
     """从一条用户消息里抽取并写入长期记忆，返回实际新增 / 合并的事实。"""
     if not user_message or not getattr(config, "enabled", True):
         return []
-    manager = get_long_term_manager(conf_uid, config)
+    manager = get_long_term_manager(persona_id, config)
     written: List[MemoryFact] = []
     for item in extract_facts_from_text(user_message):
         fact = manager.add_fact(
@@ -600,7 +607,7 @@ def remember_from_message(
 
 __all__ = [
     "MemoryFact",
-    "LongTermMemoryManager",
+    "MemoryCore",
     "get_long_term_manager",
     "bind_long_term_to_context",
     "extract_facts_from_text",

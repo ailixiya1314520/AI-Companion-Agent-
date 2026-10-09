@@ -34,7 +34,7 @@ class BroadcastContext:
 class ConversationConfig(BaseModel):
     """Configuration for conversation chain"""
 
-    conf_uid: str = ""
+    persona_id: str = ""
     history_uid: str = ""
     client_uid: str = ""
     character_name: str = "AI"

@@ -7,8 +7,8 @@ from fastapi import WebSocket
 from loguru import logger
 
 from ..agent.output_types import AudioOutput, SentenceOutput
-from ..chat_history_manager import store_message
-from ..service_context import ServiceContext
+from ..history_store import store_message
+from ..runtime_context import RuntimeContext
 from .conversation_utils import (
     EMOJI_LIST,
     cleanup_conversation,
@@ -27,7 +27,7 @@ from .types import (
 
 
 async def process_group_conversation(
-    client_contexts: Dict[str, ServiceContext],
+    client_contexts: Dict[str, RuntimeContext],
     client_connections: Dict[str, WebSocket],
     broadcast_func: BroadcastFunc,
     group_members: List[str],
@@ -104,7 +104,7 @@ async def process_group_conversation(
             for member_uid in group_members:
                 member_context = client_contexts[member_uid]
                 store_message(
-                    conf_uid=member_context.character_config.conf_uid,
+                    persona_id=member_context.character_config.persona_id,
                     history_uid=member_context.history_uid,
                     role="human",
                     content=input_text,
@@ -177,7 +177,7 @@ def init_group_conversation_state(
 
 
 def init_group_conversation_contexts(
-    client_contexts: Dict[str, ServiceContext],
+    client_contexts: Dict[str, RuntimeContext],
 ) -> None:
     """Initialize group conversation context for each AI participant"""
     ai_names = [ctx.character_config.character_name for ctx in client_contexts.values()]
@@ -201,7 +201,7 @@ def init_group_conversation_contexts(
 
 async def process_group_input(
     user_input: Union[str, np.ndarray],
-    initiator_context: ServiceContext,
+    initiator_context: RuntimeContext,
     initiator_ws_send: WebSocketSend,
     broadcast_func: BroadcastFunc,
     group_members: List[str],
@@ -237,7 +237,7 @@ async def broadcast_transcription(
 async def handle_group_member_turn(
     current_member_uid: str,
     state: GroupConversationState,
-    client_contexts: Dict[str, ServiceContext],
+    client_contexts: Dict[str, RuntimeContext],
     client_connections: Dict[str, WebSocket],
     broadcast_func: BroadcastFunc,
     group_members: List[str],
@@ -303,7 +303,7 @@ async def handle_group_member_turn(
         for member_uid in group_members:
             member_context = client_contexts[member_uid]
             store_message(
-                conf_uid=member_context.character_config.conf_uid,
+                persona_id=member_context.character_config.persona_id,
                 history_uid=member_context.history_uid,
                 role="ai",
                 content=full_response,
@@ -350,7 +350,7 @@ async def handle_member_error(
 
 
 async def process_member_response(
-    context: ServiceContext,
+    context: RuntimeContext,
     batch_input: Any,
     current_ws_send: WebSocketSend,
     tts_manager: TTSTaskManager,

@@ -1,7 +1,7 @@
 [project]
 name = "ai-companion-agent"
 version = "1.1.0"
-description = "AI Companion Agent — a voice-interactive desktop companion with a Live2D avatar, transparent desktop-pet mode, affinity, long-term memory, natural-language reminders, pet mood, and an XP/achievement system."
+description = "灵汐桌宠 (Lingxi Pet) — 会记忆、有情绪、能自己「长人格」的 AI 桌面伴侣：Live2D 形象 + 实时语音 + 工具调用，内含羁绊/心阁混合检索记忆/成长/情绪/自进化人格闭环五件套。"
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 license = { text = "MIT" }
@@ -10,11 +10,14 @@ keywords = [
     "live2d",
     "ai-companion",
     "desktop-pet",
+    "persona",
+    "agent-memory",
+    "hybrid-retrieval",
     "voice-assistant",
-    "vtuber",
     "llm",
     "tts",
     "asr",
+    "mcp",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",

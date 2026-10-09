@@ -140,8 +140,8 @@ def run(console_log_level: str):
             loop.install_into_xp_system()
             # 监听好感度档位跃迁
             add_affinity_listener(
-                lambda conf_uid, payload: loop.on_affinity_change(
-                    conf_uid,
+                lambda persona_id, payload: loop.on_affinity_change(
+                    persona_id,
                     int(payload.get("score", 0) or 0),
                     str(payload.get("level_name", "")),
                     int(payload.get("tier_index", 0) or 0),

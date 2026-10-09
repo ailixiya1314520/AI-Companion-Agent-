@@ -4,18 +4,18 @@ from datetime import datetime
 
 from loguru import logger
 
-from upgrade_codes.config_sync import ConfigSynchronizer
-from upgrade_codes.upgrade_core.constants import TEXTS, USER_CONF
-from upgrade_codes.upgrade_core.language import select_language
-from upgrade_codes.upgrade_core.upgrade_utils import UpgradeUtility
+from migrations.config_sync import ConfigSynchronizer
+from migrations.core.constants import TEXTS, USER_CONF
+from migrations.core.language import select_language
+from migrations.core.migrate_utils import MigrationUtility
 
 
-class UpgradeManager:
+class Migrator:
     def __init__(self):
         self.lang = select_language()
         self._configure_logger()
         self.logger = logger
-        self.upgrade_utils = UpgradeUtility(self.logger, self.lang)
+        self.migrate_utils = MigrationUtility(self.logger, self.lang)
         self.config_sync = ConfigSynchronizer(self.lang, self.logger)
         self.texts = TEXTS
 
@@ -51,19 +51,19 @@ class UpgradeManager:
         self.config_sync.update_user_config()
 
     def log_system_info(self):
-        return self.upgrade_utils.log_system_info()
+        return self.migrate_utils.log_system_info()
 
     def check_git_installed(self):
-        return self.upgrade_utils.check_git_installed()
+        return self.migrate_utils.check_git_installed()
 
     def run_command(self, command):
-        return self.upgrade_utils.run_command(command)
+        return self.migrate_utils.run_command(command)
 
     def time_operation(self, func, *args, **kwargs):
-        return self.upgrade_utils.time_operation(func, *args, **kwargs)
+        return self.migrate_utils.time_operation(func, *args, **kwargs)
 
     def get_submodule_list(self):
-        return self.upgrade_utils.get_submodule_list()
+        return self.migrate_utils.get_submodule_list()
 
     def has_submodules(self):
-        return self.upgrade_utils.has_submodules()
+        return self.migrate_utils.has_submodules()

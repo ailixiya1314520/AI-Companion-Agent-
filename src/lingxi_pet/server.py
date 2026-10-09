@@ -13,7 +13,7 @@ from starlette.responses import Response
 from .config_manager.utils import Config
 from .language_settings import apply_language_settings
 from .routes import create_routes
-from .service_context import ServiceContext, set_default_context
+from .runtime_context import RuntimeContext, set_default_context
 
 
 # CustomStaticFiles 和 AvatarStaticFiles 类保持不变
@@ -51,7 +51,7 @@ class WebSocketServer:
             allow_headers=["*"],
         )
 
-        default_context_cache = ServiceContext()
+        default_context_cache = RuntimeContext()
         # load_from_config 是 async 函数，必须真正 await 执行；
         # 此前同步调用导致协程从未运行，config/character_config 全为 None，
         # 进而 WebSocket 连接失败、Live2D 模型无法加载。

@@ -5,10 +5,9 @@ import shutil
 from packaging import version
 from ruamel.yaml import YAML
 
-from src.lingxi_pet.config_manager.utils import load_text_file_with_guess_encoding
-from upgrade_codes.upgrade_core.comment_diff_fn import comment_diff_fn
-from upgrade_codes.upgrade_core.comment_sync import CommentSynchronizer
-from upgrade_codes.upgrade_core.constants import (
+from migrations.core.comment_diff_fn import comment_diff_fn
+from migrations.core.comment_sync import CommentSynchronizer
+from migrations.core.constants import (
     BACKUP_CONF,
     EN_DEFAULT_CONF,
     TEXTS,
@@ -17,8 +16,9 @@ from upgrade_codes.upgrade_core.constants import (
     USER_CONF,
     ZH_DEFAULT_CONF,
 )
-from upgrade_codes.upgrade_core.upgrade_utils import UpgradeUtility
-from upgrade_codes.version_manager import VersionUpgradeManager
+from migrations.core.migrate_utils import MigrationUtility
+from migrations.version_index import VersionMigrator
+from src.lingxi_pet.config_manager.utils import load_text_file_with_guess_encoding
 
 
 class ConfigSynchronizer:
@@ -33,7 +33,7 @@ class ConfigSynchronizer:
         self.texts_merge = TEXTS_MERGE.get(lang, TEXTS_MERGE["en"])
         self.texts_compare = TEXTS_COMPARE.get(lang, TEXTS_COMPARE["en"])
         self.logger = logger
-        self.upgrade_utils = UpgradeUtility(self.logger, self.lang)
+        self.migrate_utils = MigrationUtility(self.logger, self.lang)
 
     def sync_user_config(self) -> None:
         """
@@ -85,7 +85,7 @@ class ConfigSynchronizer:
 
         # Step 4: Run upgrade if needed
         if need_upgrade:
-            version_upgrade_manager = VersionUpgradeManager(self.lang, self.logger)
+            version_upgrade_manager = VersionMigrator(self.lang, self.logger)
             final_version = version_upgrade_manager.upgrade(old_version)
             self.logger.info(
                 self.texts["version_upgrade_success"].format(
@@ -256,7 +256,7 @@ class ConfigSynchronizer:
                 self.delete_extra_keys()
             return (not missing, missing + extra)
 
-        return self.upgrade_utils.compare_dicts(
+        return self.migrate_utils.compare_dicts(
             name="keys",
             get_a=lambda: self.yaml.load(
                 load_text_file_with_guess_encoding(self.user_path)
@@ -268,7 +268,7 @@ class ConfigSynchronizer:
         )
 
     def compare_comments(self) -> bool:
-        return self.upgrade_utils.compare_dicts(
+        return self.migrate_utils.compare_dicts(
             name="comments",
             get_a=lambda: load_text_file_with_guess_encoding(self.user_path),
             get_b=lambda: load_text_file_with_guess_encoding(self.default_path),

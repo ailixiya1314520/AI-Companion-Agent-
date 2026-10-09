@@ -1,24 +1,24 @@
 """
 混合检索长期记忆后端（Hybrid retrieval long-term memory backend）。
 
-设计目标（解决 ``long_term_memory.py`` 中纯关键词召回的召回率天花板）：
+设计目标（解决 ``memory_core.py`` 中纯关键词召回的召回率天花板）：
 
 1. **关键词通道（永远启用）**：SQLite FTS5 + BM25 排序
    - Python 标准库 ``sqlite3`` 自带的 FTS5 引擎（编译时含 FTS5；不可用时降级为 LIKE）
    - 中文 / 数字 / 英文都参与分词（unicode61 tokenize）
 2. **向量通道（可选）**：
    - 安装 ``sentence-transformers`` 后启用，默认模型为 ``all-MiniLM-L6-v2``
-   - 仅对``conf_uid`` 下前 ``max_embed_facts`` 条事实计算 embedding（避免冷启动全表扫）
+   - 仅对``persona_id`` 下前 ``max_embed_facts`` 条事实计算 embedding（避免冷启动全表扫）
    - 余弦相似度排序
 3. **结果融合**：Reciprocal Rank Fusion（RRF, Cormack 2009）
    - 对每条候选文档 d，score(d) = Σ 1 / (k0 + rank_i)
    - rank_i 是第 i 个通道的排名（1-based，0-based 也可）
    - 默认 k0 = 60，是 RRF 经典默认
 5. **存储与向后兼容**：
-   - 新的事实写到 ``long_term_memory/<conf_uid>.sqlite``
+   - 新的事实写到 ``memory_vault/<persona_id>.sqlite``
    - 首次启动时如果只有旧版 ``.json`` 会被导入到 SQLite（一次）
-   - 公共 API 与 ``LongTermMemoryManager`` 保持一致，``long_term_memory.py`` 在
-     配置 ``backend: fts5 | hybrid`` 时直接返回 ``HybridMemoryManager``
+   - 公共 API 与 ``MemoryCore`` 保持一致，``memory_core.py`` 在
+     配置 ``backend: fts5 | hybrid`` 时直接返回 ``HybridMemory``
 
 零额外依赖：FTS5 不需要额外装包，向量通道可选。
 """
@@ -33,13 +33,13 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from loguru import logger
 
-from .long_term_memory import (
+from .memory_core import (
     CATEGORIES,
     STATE_DIR,
     MemoryFact,
     _iso,
     _now,
-    _safe_conf_uid,
+    _safe_persona_id,
     _tokenize,
 )
 
@@ -217,12 +217,12 @@ def _normalize_for_fts(text: str) -> str:
 
 
 class SqliteFtsIndex:
-    """每个 ``conf_uid`` 一个 SQLite 数据库（``long_term_memory/<uid>.sqlite``）。"""
+    """每个 ``persona_id`` 一个 SQLite 数据库（``memory_vault/<uid>.sqlite``）。"""
 
-    def __init__(self, conf_uid: str, state_dir: str = STATE_DIR) -> None:
-        self.conf_uid = conf_uid
+    def __init__(self, persona_id: str, state_dir: str = STATE_DIR) -> None:
+        self.persona_id = persona_id
         self._state_dir = state_dir
-        self._path = os.path.join(state_dir, f"{_safe_conf_uid(conf_uid)}.sqlite")
+        self._path = os.path.join(state_dir, f"{_safe_persona_id(persona_id)}.sqlite")
         os.makedirs(state_dir, exist_ok=True)
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(self._path, check_same_thread=False)
@@ -406,32 +406,32 @@ def _row_to_fact(row: sqlite3.Row) -> MemoryFact:
 
 
 # --------------------------------------------------------------------------- #
-# HybridMemoryManager — public API mirrors LongTermMemoryManager
+# HybridMemory — public API mirrors MemoryCore
 # --------------------------------------------------------------------------- #
-class HybridMemoryManager:
+class HybridMemory:
     """混合检索版长期记忆管理器。
 
-    行为与 ``LongTermMemoryManager`` 对齐（同名方法同名行为），
+    行为与 ``MemoryCore`` 对齐（同名方法同名行为），
     但内部用 SQLite FTS5 做关键词 + 可选 sentence-transformers 做语义，
     最后用 RRF 融合排序。
     """
 
     def __init__(
         self,
-        conf_uid: str,
+        persona_id: str,
         config: Any,
         *,
         state_dir: str = STATE_DIR,
         mode: str = "fts5",
         embedder: Optional[LocalEmbedder] = None,
     ) -> None:
-        self.conf_uid = conf_uid
+        self.persona_id = persona_id
         self._config = config
         self._mode = mode  # "fts5" | "hybrid"
         self._embedder = embedder or LocalEmbedder(
             model_name=getattr(config, "embedding_model", "") or "all-MiniLM-L6-v2"
         )
-        self._index = SqliteFtsIndex(conf_uid, state_dir=state_dir)
+        self._index = SqliteFtsIndex(persona_id, state_dir=state_dir)
         self._rrf_k0 = int(getattr(config, "rrf_k0", 60) or 60)
         self._max_embed_facts = int(getattr(config, "max_embed_facts", 500) or 500)
 
@@ -576,7 +576,7 @@ class HybridMemoryManager:
     def snapshot(self) -> Dict[str, Any]:
         facts = self._index.all()
         return {
-            "conf_uid": self.conf_uid,
+            "persona_id": self.persona_id,
             "count": len(facts),
             "facts": [fact.to_dict() for fact in facts[-20:]],
             "path": self._index._path,
@@ -596,19 +596,21 @@ class HybridMemoryManager:
 # 从旧 JSON 一次性导入
 # --------------------------------------------------------------------------- #
 def migrate_json_to_sqlite(
-    conf_uid: str,
+    persona_id: str,
     *,
     json_path: Optional[str] = None,
     sqlite_path: Optional[str] = None,
 ) -> int:
-    """把 ``long_term_memory/<uid>.json`` 一次性导入到 SQLite，然后保留 JSON 做备份。
+    """把 ``memory_vault/<uid>.json`` 一次性导入到 SQLite，然后保留 JSON 做备份。
 
     Returns:
         实际导入的条数。
     """
-    json_path = json_path or os.path.join(STATE_DIR, f"{_safe_conf_uid(conf_uid)}.json")
+    json_path = json_path or os.path.join(
+        STATE_DIR, f"{_safe_persona_id(persona_id)}.json"
+    )
     sqlite_path = sqlite_path or os.path.join(
-        STATE_DIR, f"{_safe_conf_uid(conf_uid)}.sqlite"
+        STATE_DIR, f"{_safe_persona_id(persona_id)}.sqlite"
     )
     if not os.path.exists(json_path):
         return 0
@@ -620,18 +622,18 @@ def migrate_json_to_sqlite(
         facts = [MemoryFact.from_dict(item) for item in (data.get("facts") or [])]
         if not facts:
             return 0
-        index = SqliteFtsIndex(conf_uid)
+        index = SqliteFtsIndex(persona_id)
         for fact in facts:
             index.upsert(fact)
         index.close()
         return len(facts)
     except Exception as exc:  # noqa: BLE001
-        logger.warning(f"migrate_json_to_sqlite failed for {conf_uid}: {exc}")
+        logger.warning(f"migrate_json_to_sqlite failed for {persona_id}: {exc}")
         return 0
 
 
 __all__ = [
-    "HybridMemoryManager",
+    "HybridMemory",
     "LocalEmbedder",
     "SqliteFtsIndex",
     "fts5_available",

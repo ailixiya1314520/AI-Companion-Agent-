@@ -25,11 +25,11 @@ from .language_settings import (
     options_payload,
     update_settings,
 )
-from .long_term_memory import get_long_term_manager
+from .memory_core import get_long_term_manager
 from .pet_mood import get_pet_mood_machine
 from .reminder_scheduler import get_reminder_scheduler, parse_natural_reminder
-from .service_context import ServiceContext
-from .websocket_handler import WebSocketHandler
+from .runtime_context import RuntimeContext
+from .ws_gateway import WsGateway
 from .xp_system import get_xp_system
 
 # 桌宠窗口的固定标题，启动器靠它定位窗口（必须与 desktop_pet.py 保持一致）
@@ -752,7 +752,7 @@ PET_BRIDGE_SHIM = """
       });
 
       // ---- 记忆按钮（🧠）：查看 / 添加 / 删除长期记忆 ----------------------
-      // 记忆存在 long_term_memory/<conf_uid>.json；模型对话中也会通过
+      // 记忆存在 memory_vault/<persona_id>.json；模型对话中也会通过
       // remember_fact / recall_memory / forget_memory 工具读写同一份存储。
       var memBtn = document.createElement("div");
       memBtn.className = "pet-win-btn pet-win-btn-mem";
@@ -1324,7 +1324,7 @@ PET_BRIDGE_SHIM = """
 # 「对话框脱离应用」：桌宠主窗口里的对话框只是浮层，拖不出窗口边界；
 # 点击脱离按钮后，这里提供一个真正独立的置顶小窗：
 # - 自己连一条 /client-ws?no_greeting=1（不重复问候、不重复排主动搭话）；
-# - 桌宠主窗口和本窗口同 conf_uid，后端广播的回复两边都能收到；
+# - 桌宠主窗口和本窗口同 persona_id，后端广播的回复两边都能收到；
 # - 纯静态 HTML，无构建依赖，二次元风格与 /pet 对话框一致。
 # ---------------------------------------------------------------------------
 PET_CHAT_PAGE = """<!doctype html>
@@ -1641,7 +1641,7 @@ PET_CHAT_PAGE = """<!doctype html>
         }
         break;
       case "set-model-and-conf":
-        if (data.conf_name) { nameEl.textContent = data.conf_name; document.title = data.conf_name + " · 对话"; }
+        if (data.persona_name) { nameEl.textContent = data.persona_name; document.title = data.persona_name + " · 对话"; }
         break;
       case "pet-mood":
         if (data.mood) {
@@ -1872,11 +1872,11 @@ PET_CHAT_PAGE = """<!doctype html>
 
 # 函数签名保持不变，它已经接收了 server_instance
 def create_routes(
-    server_instance: "WebSocketServer", default_context_cache: ServiceContext
+    server_instance: "WebSocketServer", default_context_cache: RuntimeContext
 ) -> APIRouter:
     router = APIRouter()
     # 正确的代码行，同时传递了 server_instance 和 default_context_cache
-    ws_handler = WebSocketHandler(
+    ws_handler = WsGateway(
         server_instance=server_instance, default_context_cache=default_context_cache
     )
 
@@ -1974,37 +1974,47 @@ def create_routes(
         """独立聊天窗（对话框脱离桌宠应用后的落点）。"""
         return HTMLResponse(content=PET_CHAT_PAGE)
 
+    def _pick_persona_id(
+        persona_id: Optional[str] = None, legacy: Optional[str] = None
+    ) -> Optional[str]:
+        """解析角色标识；兼容旧参数名 —— 老前端 / 老脚本仍在传 ``conf_uid``。"""
+        return persona_id or legacy
+
     @router.get("/api/affinity")
-    async def get_affinity(conf_uid: Optional[str] = None):
+    async def get_affinity(
+        persona_id: Optional[str] = None, conf_uid: Optional[str] = None
+    ):
         """查看某个角色的好感度状态（便于调试与外部展示）。"""
         character_config = default_context_cache.character_config
         config = getattr(character_config, "affinity_config", None)
         if config is None or not getattr(config, "enabled", True):
             return {"enabled": False}
-        manager = get_affinity_manager(conf_uid or character_config.conf_uid, config)
+        uid = _pick_persona_id(persona_id, conf_uid) or character_config.persona_id
+        manager = get_affinity_manager(uid, config)
         return {"enabled": True, **manager.snapshot()}
 
     @router.get("/api/pet-mood")
-    async def get_pet_mood(conf_uid: Optional[str] = None):
+    async def get_pet_mood(
+        persona_id: Optional[str] = None, conf_uid: Optional[str] = None
+    ):
         """查看桌宠情绪状态（便于前端做表情切换）。"""
         character_config = default_context_cache.character_config
         config = getattr(character_config, "pet_mood_config", None)
         if config is None or not getattr(config, "enabled", True):
             return {"enabled": False}
-        uid = conf_uid or character_config.conf_uid
+        uid = _pick_persona_id(persona_id, conf_uid) or character_config.persona_id
         state = get_pet_mood_machine().get_state(uid)
         return {"enabled": True, **state.to_dict()}
 
     @router.get("/api/xp")
-    async def get_xp(conf_uid: Optional[str] = None):
+    async def get_xp(persona_id: Optional[str] = None, conf_uid: Optional[str] = None):
         """查看某个角色的 XP / 等级 / 成就快照。"""
         character_config = default_context_cache.character_config
         config = getattr(character_config, "xp_config", None)
         if config is None or not getattr(config, "enabled", True):
             return {"enabled": False}
-        snapshot = get_xp_system().snapshot(
-            conf_uid or character_config.conf_uid, config=config
-        )
+        uid = _pick_persona_id(persona_id, conf_uid) or character_config.persona_id
+        snapshot = get_xp_system().snapshot(uid, config=config)
         return {"enabled": True, **snapshot}
 
     # 点击点落在画布纵向这个比例以内算「摸头」，之外算「戳身体」
@@ -2060,17 +2070,17 @@ def create_routes(
     # 长期记忆：查看 / 添加 / 删除（对话框 🧠 面板用）                     #
     # ------------------------------------------------------------------ #
 
-    def _memory_manager(conf_uid: Optional[str] = None):
+    def _memory_manager(persona_id: Optional[str] = None):
         """取当前角色的长期记忆管理器；未启用时返回 (None, 原因)。"""
         character_config = default_context_cache.character_config
-        config = getattr(character_config, "long_term_memory_config", None)
+        config = getattr(character_config, "memory_config", None)
         if config is None or not getattr(config, "enabled", True):
             return (
                 None,
-                "长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）",
+                "长期记忆未启用（conf.yaml 里 memory_config.enabled）",
             )
         return (
-            get_long_term_manager(conf_uid or character_config.conf_uid, config),
+            get_long_term_manager(persona_id or character_config.persona_id, config),
             "",
         )
 
@@ -2094,9 +2104,11 @@ def create_routes(
         }
 
     @router.get("/api/memory")
-    async def get_memory(conf_uid: Optional[str] = None):
+    async def get_memory(
+        persona_id: Optional[str] = None, conf_uid: Optional[str] = None
+    ):
         """长期记忆列表（🧠 面板用）：全部记忆，最新在前。"""
-        manager, reason = _memory_manager(conf_uid)
+        manager, reason = _memory_manager(_pick_persona_id(persona_id, conf_uid))
         if manager is None:
             return {"ok": False, "enabled": False, "error": reason}
         return {"ok": True, "enabled": True, **_memory_payload(manager)}
@@ -2120,7 +2132,9 @@ def create_routes(
         ):
             category = "misc"
 
-        manager, reason = _memory_manager(payload.get("conf_uid"))
+        manager, reason = _memory_manager(
+            _pick_persona_id(payload.get("persona_id"), payload.get("conf_uid"))
+        )
         if manager is None:
             return {"ok": False, "enabled": False, "error": reason}
         fact = manager.add_fact(text=text[:200], category=category, weight=1.2)
@@ -2137,7 +2151,9 @@ def create_routes(
         if not fact_id:
             return {"ok": False, "error": "缺少 id"}
 
-        manager, reason = _memory_manager(payload.get("conf_uid"))
+        manager, reason = _memory_manager(
+            _pick_persona_id(payload.get("persona_id"), payload.get("conf_uid"))
+        )
         if manager is None:
             return {"ok": False, "enabled": False, "error": reason}
         removed = manager.remove_fact(fact_id)
@@ -2153,22 +2169,24 @@ def create_routes(
         给了坐标 → 摸头 / 戳身体用各自的 tapMotions 动作池；没给 → 退回随机动作。
         """
         character_config = default_context_cache.character_config
-        conf_uid = character_config.conf_uid
+        persona_id = character_config.persona_id
         xp_config = getattr(character_config, "xp_config", None)
         if xp_config is not None and getattr(xp_config, "enabled", True):
             try:
                 get_xp_system().record_event(
-                    conf_uid=conf_uid, event_name="tap_pet", config=xp_config
+                    persona_id=persona_id, event_name="tap_pet", config=xp_config
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning(f"pet-tap xp record failed: {exc}")
         area = _resolve_tap_area(payload)
-        group = await ws_handler._trigger_random_motion(conf_uid, area=area)
+        group = await ws_handler._trigger_random_motion(persona_id, area=area)
         return {"ok": True, "motion": group, "area": area}
 
     @router.get("/api/reminders")
     async def list_reminders(
-        conf_uid: Optional[str] = None, include_done: bool = False
+        persona_id: Optional[str] = None,
+        conf_uid: Optional[str] = None,
+        include_done: bool = False,
     ):
         """列出某个角色的提醒。"""
         character_config = default_context_cache.character_config
@@ -2176,7 +2194,7 @@ def create_routes(
         if config is None or not getattr(config, "enabled", True):
             return {"enabled": False}
         scheduler = get_reminder_scheduler()
-        uid = conf_uid or character_config.conf_uid
+        uid = _pick_persona_id(persona_id, conf_uid) or character_config.persona_id
         items = scheduler.list(uid, include_done=include_done)
         return {
             "enabled": True,
@@ -2191,7 +2209,7 @@ def create_routes(
         config = getattr(character_config, "reminder_config", None)
         if config is None or not getattr(config, "enabled", True):
             return {"enabled": False, "error": "reminder disabled"}
-        uid = character_config.conf_uid
+        uid = character_config.persona_id
         text = (payload or {}).get("text", "")
         fire_at = (payload or {}).get("fire_at", "")
         repeat = (payload or {}).get("repeat_rule", "none")
@@ -2207,7 +2225,7 @@ def create_routes(
             repeat = parsed.get("repeat_rule", repeat)
         scheduler = get_reminder_scheduler()
         reminder = scheduler.schedule(
-            conf_uid=uid,
+            persona_id=uid,
             fire_at=fire_at,
             content=text,
             repeat_rule=repeat,
@@ -2221,7 +2239,7 @@ def create_routes(
         config = getattr(character_config, "reminder_config", None)
         if config is None or not getattr(config, "enabled", True):
             return {"enabled": False, "error": "reminder disabled"}
-        ok = get_reminder_scheduler().cancel(character_config.conf_uid, reminder_id)
+        ok = get_reminder_scheduler().cancel(character_config.persona_id, reminder_id)
         return {"enabled": True, "cancelled": ok}
 
     @router.get("/api/desktop")

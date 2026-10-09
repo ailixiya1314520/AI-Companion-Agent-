@@ -18,7 +18,7 @@ from openai import (
 from openai.types.chat import ChatCompletionChunk
 from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
 
-from ...mcpp.types import ToolCallObject
+from ...mcp_hub.types import ToolCallObject
 from .stateless_llm_interface import StatelessLLMInterface
 
 

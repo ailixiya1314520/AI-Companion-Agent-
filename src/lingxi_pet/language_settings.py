@@ -9,8 +9,8 @@
 - ``asr_language``    识别语言 —— 直接改 live ASR 引擎实例的语言字段
   （SenseVoice 这类多语言模型本身自动识别，改不动时会如实回报）。
 
-状态文件：项目根目录 ``language_state/pet_language.json``，与 affinity_state /
-xp_state / reminders 同级，删掉即恢复默认。任何一步失败都静默降级 ——
+状态文件：项目根目录 ``language_state/pet_language.json``，与 bond_state /
+growth_state / reminders 同级，删掉即恢复默认。任何一步失败都静默降级 ——
 语言设置绝不能把对话搞崩。
 """
 

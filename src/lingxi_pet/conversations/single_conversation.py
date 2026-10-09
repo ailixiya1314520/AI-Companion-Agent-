@@ -8,9 +8,9 @@ import numpy as np
 from loguru import logger
 
 # Import necessary types from agent outputs
-from ..chat_history_manager import store_message
+from ..history_store import store_message
 from ..pet_mood import record_chat_event as record_pet_mood_event
-from ..service_context import ServiceContext
+from ..runtime_context import RuntimeContext
 from .conversation_utils import (
     EMOJI_LIST,
     cleanup_conversation,
@@ -25,7 +25,7 @@ from .types import WebSocketSend
 
 
 async def process_single_conversation(
-    context: ServiceContext,
+    context: RuntimeContext,
     websocket_send: WebSocketSend,
     client_uid: str,
     user_input: Union[str, np.ndarray],
@@ -68,7 +68,7 @@ async def process_single_conversation(
         )
         if context.history_uid and not ephemeral:
             store_message(
-                conf_uid=context.character_config.conf_uid,
+                persona_id=context.character_config.persona_id,
                 history_uid=context.history_uid,
                 role="human",
                 content=input_text,
@@ -118,7 +118,7 @@ async def process_single_conversation(
 
         if context.history_uid and full_response:  # Check full_response before storing
             store_message(
-                conf_uid=context.character_config.conf_uid,
+                persona_id=context.character_config.persona_id,
                 history_uid=context.history_uid,
                 role="ai",
                 content=full_response,
@@ -155,7 +155,7 @@ async def process_single_conversation(
 
 # process_agent_response 函数无需修改
 async def process_agent_response(
-    context: ServiceContext,
+    context: RuntimeContext,
     batch_input: Any,
     websocket_send: WebSocketSend,
     tts_manager: TTSTaskManager,

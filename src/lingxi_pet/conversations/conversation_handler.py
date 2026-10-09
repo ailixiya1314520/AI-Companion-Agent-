@@ -10,10 +10,10 @@ from loguru import logger
 
 from ..affinity import bind_affinity_to_context
 from ..chat_group import ChatGroupManager
-from ..chat_history_manager import store_message
 from ..desktop_awareness import bind_desktop_context_to_context
+from ..history_store import store_message
 from ..language_settings import bind_language_to_context
-from ..long_term_memory import (
+from ..memory_core import (
     bind_long_term_to_context,
     remember_from_message,
 )
@@ -23,7 +23,7 @@ from ..reminder_scheduler import (
     get_reminder_scheduler,
     parse_natural_reminder,
 )
-from ..service_context import ServiceContext
+from ..runtime_context import RuntimeContext
 from ..xp_system import get_xp_system
 from .conversation_utils import EMOJI_LIST
 from .group_conversation import process_group_conversation
@@ -33,7 +33,7 @@ from .types import GroupConversationState
 
 # 核心改动 1: 在这里定义我们需要的辅助函数
 async def get_user_text_from_input(
-    context: ServiceContext, user_input: Union[str, np.ndarray]
+    context: RuntimeContext, user_input: Union[str, np.ndarray]
 ) -> str:
     """
     将用户的输入（无论是音频还是文本）统一处理为文本。
@@ -53,9 +53,9 @@ async def handle_conversation_trigger(
     msg_type: str,
     data: dict,
     client_uid: str,
-    context: ServiceContext,
+    context: RuntimeContext,
     websocket: WebSocket,
-    client_contexts: Dict[str, ServiceContext],
+    client_contexts: Dict[str, RuntimeContext],
     client_connections: Dict[str, WebSocket],
     chat_group_manager: ChatGroupManager,
     received_data_buffers: Dict[str, np.ndarray],
@@ -120,7 +120,7 @@ async def handle_conversation_trigger(
                 if parsed:
                     scheduler = get_reminder_scheduler()
                     reminder = scheduler.schedule(
-                        conf_uid=context.character_config.conf_uid,
+                        persona_id=context.character_config.persona_id,
                         fire_at=parsed["fire_at"],
                         content=parsed["content"],
                         repeat_rule=parsed.get("repeat_rule", "none"),
@@ -143,19 +143,17 @@ async def handle_conversation_trigger(
         # 两件事都做了防御性 try，失败不会影响正常对话。
         try:
             bind_long_term_to_context(context, query=user_input_text)
-            ltm_config = getattr(
-                context.character_config, "long_term_memory_config", None
-            )
+            ltm_config = getattr(context.character_config, "memory_config", None)
             if ltm_config is not None and getattr(ltm_config, "auto_extract", True):
                 facts = remember_from_message(
-                    context.character_config.conf_uid,
+                    context.character_config.persona_id,
                     ltm_config,
                     user_input_text,
                 )
                 if facts:
                     logger.info(
                         f"🧠 Long-term memory +{len(facts)} facts for "
-                        f"{context.character_config.conf_uid}"
+                        f"{context.character_config.persona_id}"
                     )
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Long-term memory hook failed: {e}")
@@ -165,7 +163,7 @@ async def handle_conversation_trigger(
             xp_config = getattr(context.character_config, "xp_config", None)
             if xp_config is not None and getattr(xp_config, "enabled", True):
                 payload = get_xp_system().record_event(
-                    conf_uid=context.character_config.conf_uid,
+                    persona_id=context.character_config.persona_id,
                     event_name="chat_message",
                     config=xp_config,
                     content=user_input_text,
@@ -173,7 +171,7 @@ async def handle_conversation_trigger(
                 if payload.get("level_up"):
                     logger.info(
                         f"⭐ XP level up! {payload['previous_level']} -> "
-                        f"{payload['level']} for {context.character_config.conf_uid}"
+                        f"{payload['level']} for {context.character_config.persona_id}"
                     )
         except Exception as e:  # noqa: BLE001
             logger.warning(f"XP hook failed: {e}")
@@ -218,7 +216,7 @@ async def handle_conversation_trigger(
 
 
 async def trigger_proactive_conversation(
-    context: ServiceContext,
+    context: RuntimeContext,
     websocket: WebSocket,
     client_uid: str,
     prompt: str,
@@ -255,7 +253,7 @@ async def trigger_proactive_conversation(
 async def handle_individual_interrupt(
     client_uid: str,
     current_conversation_tasks: Dict[str, Optional[asyncio.Task]],
-    context: ServiceContext,
+    context: RuntimeContext,
     heard_response: str,
 ):
     # ... no changes here ...
@@ -277,7 +275,7 @@ async def handle_individual_interrupt(
             logger.error(f"Error handling interrupt: {e}")
         if context.history_uid:
             store_message(
-                conf_uid=context.character_config.conf_uid,
+                persona_id=context.character_config.persona_id,
                 history_uid=context.history_uid,
                 role="ai",
                 content=heard_response,
@@ -285,7 +283,7 @@ async def handle_individual_interrupt(
                 avatar=context.character_config.avatar,
             )
             store_message(
-                conf_uid=context.character_config.conf_uid,
+                persona_id=context.character_config.persona_id,
                 history_uid=context.history_uid,
                 role="system",
                 content="[Interrupted by user]",
@@ -297,7 +295,7 @@ async def handle_group_interrupt(
     heard_response: str,
     current_conversation_tasks: Dict[str, Optional[asyncio.Task]],
     chat_group_manager: ChatGroupManager,
-    client_contexts: Dict[str, ServiceContext],
+    client_contexts: Dict[str, RuntimeContext],
     broadcast_to_group: Callable,
 ) -> None:
     # ... no changes here ...
@@ -329,7 +327,7 @@ async def handle_group_interrupt(
                     member_ctx = client_contexts[member_uid]
                     member_ctx.agent_engine.handle_interrupt(heard_response)
                     store_message(
-                        conf_uid=member_ctx.character_config.conf_uid,
+                        persona_id=member_ctx.character_config.persona_id,
                         history_uid=member_ctx.history_uid,
                         role="ai",
                         content=heard_response,
@@ -337,7 +335,7 @@ async def handle_group_interrupt(
                         avatar=context.character_config.avatar,
                     )
                     store_message(
-                        conf_uid=member_ctx.character_config.conf_uid,
+                        persona_id=member_ctx.character_config.persona_id,
                         history_uid=member_ctx.history_uid,
                         role="system",
                         content="[Interrupted by user]",

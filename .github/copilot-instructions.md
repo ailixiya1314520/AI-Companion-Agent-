@@ -35,7 +35,7 @@
 Some key files and directories:
 
 ```
-src/lingxi_pet/             # Main package (renamed from src/open_llm_vtuber)
+src/lingxi_pet/             # Main package（命名体系见 docs/naming.md）
     config_manager/         # Pydantic models for configuration validation
     agent/                  # Agent loop + LLM adapters + tool-calling subsystem
         tools/              #   Built here — see §4.2

@@ -1,4 +1,4 @@
-"""MCP Client for Open-LLM-Vtuber."""
+"""MCP 客户端：管理到多个 MCP 服务器的长连接与工具调用。"""
 
 from contextlib import AsyncExitStack
 from datetime import timedelta
@@ -15,9 +15,7 @@ DEFAULT_TIMEOUT = timedelta(seconds=30)
 
 
 class MCPClient:
-    """MCP Client for Open-LLM-Vtuber.
-    Manages persistent connections to multiple MCP servers.
-    """
+    """MCP 客户端：维护到多个 MCP 服务器的持久连接。"""
 
     def __init__(
         self,

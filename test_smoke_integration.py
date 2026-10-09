@@ -16,11 +16,11 @@ print("=== imports ===")
 from src.lingxi_pet.affinity import (
     add_listener as add_affinity_listener,
 )
-from src.lingxi_pet.long_term_memory import (
+from src.lingxi_pet.memory_core import (
     _resolve_backend,
 )
-from src.lingxi_pet.long_term_memory_hybrid import (
-    HybridMemoryManager,
+from src.lingxi_pet.memory_hybrid import (
+    HybridMemory,
     rrf_fuse,
 )
 from src.lingxi_pet.personality_loop import (
@@ -52,7 +52,7 @@ assert _resolve_backend(c) == "keyword"
 print("OK")
 
 print()
-print("=== HybridMemoryManager roundtrip ===")
+print("=== HybridMemory roundtrip ===")
 cfg = type(
     "C",
     (),
@@ -69,7 +69,7 @@ cfg = type(
         "prompt_max_chars": 1200,
     },
 )()
-mgr = HybridMemoryManager("smoke_uid", cfg, mode="fts5")
+mgr = HybridMemory("smoke_uid", cfg, mode="fts5")
 mgr.add_fact("用户喜欢草莓口味", "preference")
 mgr.add_fact("用户叫小明", "identity")
 mgr.add_fact("用户爱吃火锅", "preference")
@@ -94,7 +94,7 @@ print("OK")
 print()
 print("=== PersonalitySnapshot assembly ===")
 snap = PersonalitySnapshot(
-    conf_uid="smoke_uid",
+    persona_id="smoke_uid",
     mood="happy",
     affinity_score=42,
     affinity_level="熟悉",
@@ -129,7 +129,7 @@ print()
 print("=== XP listener wiring ===")
 xp = get_xp_system()
 fired = []
-xp.add_listener(lambda conf_uid, payload: fired.append((conf_uid, payload)))
+xp.add_listener(lambda persona_id, payload: fired.append((persona_id, payload)))
 state = xp.get_state("smoke_uid")
 initial_level = state.level
 # give it enough XP to level up at least once
@@ -145,7 +145,7 @@ print("OK")
 print()
 print("=== Affinity tier_change event ===")
 fired_aff = []
-add_affinity_listener(lambda conf_uid, payload: fired_aff.append(payload))
+add_affinity_listener(lambda persona_id, payload: fired_aff.append(payload))
 
 
 class AffCfg:
@@ -178,16 +178,16 @@ loop = get_personality_loop()
 
 
 class _CC:
-    conf_uid = "smoke_uid"
+    persona_id = "smoke_uid"
 
     def __init__(self):
         from src.lingxi_pet.config_manager.companion import (
-            LongTermMemoryConfig,
+            MemoryConfig,
             PersonalityLoopConfig,
         )
 
         self.personality_loop_config = PersonalityLoopConfig()
-        self.long_term_memory_config = LongTermMemoryConfig(backend="fts5")
+        self.memory_config = MemoryConfig(backend="fts5")
         self.affinity_config = AffCfg()
         from src.lingxi_pet.config_manager.companion import (
             PetMoodConfig,
