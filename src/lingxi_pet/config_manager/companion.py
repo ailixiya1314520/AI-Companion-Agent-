@@ -224,9 +224,7 @@ class LongTermMemoryConfig(I18nMixin, BaseModel):
     """
 
     enabled: bool = Field(True, alias="enabled")
-    backend: Literal["keyword", "fts5", "hybrid"] = Field(
-        "keyword", alias="backend"
-    )
+    backend: Literal["keyword", "fts5", "hybrid"] = Field("keyword", alias="backend")
     max_facts: int = Field(200, alias="max_facts")
     recall_top_k: int = Field(8, alias="recall_top_k")
     auto_extract: bool = Field(True, alias="auto_extract")
@@ -589,13 +587,9 @@ class PersonalityLoopConfig(I18nMixin, BaseModel):
     enabled: bool = Field(True, alias="enabled")
     # 把升级 / 档位跃迁事件转成 mood nudge（EXCITED）
     nudge_mood_on_level_up: bool = Field(True, alias="nudge_mood_on_level_up")
-    nudge_mood_on_affinity_tier: bool = Field(
-        True, alias="nudge_mood_on_affinity_tier"
-    )
+    nudge_mood_on_affinity_tier: bool = Field(True, alias="nudge_mood_on_affinity_tier")
     # 主动搭话 prompt 评分开关：关了就退回随机选择
-    proactive_prompt_scoring: bool = Field(
-        True, alias="proactive_prompt_scoring"
-    )
+    proactive_prompt_scoring: bool = Field(True, alias="proactive_prompt_scoring")
     # 升级后多久仍然偏爱「庆祝 / 激励」类 prompt（分钟）
     prefer_excited_after_milestone_minutes: int = Field(
         15, alias="prefer_excited_after_milestone_minutes"

@@ -1,5 +1,6 @@
 import json
-from typing import List, Dict, Any, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
 from loguru import logger
 
 

@@ -1,4 +1,5 @@
 """Smoke test: all new modules can be imported & wired without error."""
+
 from __future__ import annotations
 
 import os
@@ -12,27 +13,20 @@ TMP = tempfile.mkdtemp(prefix="pet_smoke_")
 os.chdir(TMP)
 
 print("=== imports ===")
-from src.lingxi_pet.long_term_memory_hybrid import (
-    fts5_available,
-    HybridMemoryManager,
-    LocalEmbedder,
-    rrf_fuse,
+from src.lingxi_pet.affinity import (
+    add_listener as add_affinity_listener,
 )
 from src.lingxi_pet.long_term_memory import (
-    LongTermMemoryManager,
     _resolve_backend,
-    extract_facts_from_text,
-    get_long_term_manager,
+)
+from src.lingxi_pet.long_term_memory_hybrid import (
+    HybridMemoryManager,
+    rrf_fuse,
 )
 from src.lingxi_pet.personality_loop import (
-    PersonalityLoop,
     PersonalitySnapshot,
     get_personality_loop,
     rank_prompts,
-)
-from src.lingxi_pet.affinity import (
-    add_listener as add_affinity_listener,
-    LEVELS,
 )
 from src.lingxi_pet.xp_system import get_xp_system
 
@@ -41,10 +35,13 @@ print("OK")
 print()
 print("=== _resolve_backend dispatch ===")
 
+
 class _C:
     pass
 
-c = _C(); c.backend = "keyword"
+
+c = _C()
+c.backend = "keyword"
 assert _resolve_backend(c) == "keyword", _resolve_backend(c)
 c.backend = "fts5"
 assert _resolve_backend(c) == "fts5"
@@ -56,12 +53,22 @@ print("OK")
 
 print()
 print("=== HybridMemoryManager roundtrip ===")
-cfg = type("C", (), {
-    "backend": "fts5", "max_facts": 200, "recall_top_k": 8,
-    "rrf_k0": 60, "embedding_model": "all-MiniLM-L6-v2", "max_embed_facts": 500,
-    "enabled": True, "keep_recent_on_empty": True, "auto_extract": True,
-    "prompt_max_chars": 1200,
-})()
+cfg = type(
+    "C",
+    (),
+    {
+        "backend": "fts5",
+        "max_facts": 200,
+        "recall_top_k": 8,
+        "rrf_k0": 60,
+        "embedding_model": "all-MiniLM-L6-v2",
+        "max_embed_facts": 500,
+        "enabled": True,
+        "keep_recent_on_empty": True,
+        "auto_extract": True,
+        "prompt_max_chars": 1200,
+    },
+)()
 mgr = HybridMemoryManager("smoke_uid", cfg, mode="fts5")
 mgr.add_fact("用户喜欢草莓口味", "preference")
 mgr.add_fact("用户叫小明", "identity")
@@ -109,11 +116,13 @@ candidates = [
     "随便找个话题开场",
 ]
 ranked = rank_prompts(snap, candidates)
-print(f"ranked:")
+print("ranked:")
 for prompt, score in ranked:
     print(f"  {score:.3f}  {prompt}")
 # The 'happy' aligned prompt should score highest when mood=happy
-assert "开心" in ranked[0][0], f"expected happy-aligned prompt to win, got: {ranked[0][0]}"
+assert "开心" in ranked[0][0], (
+    f"expected happy-aligned prompt to win, got: {ranked[0][0]}"
+)
 print("OK")
 
 print()
@@ -124,8 +133,12 @@ xp.add_listener(lambda conf_uid, payload: fired.append((conf_uid, payload)))
 state = xp.get_state("smoke_uid")
 initial_level = state.level
 # give it enough XP to level up at least once
-xp.record_event("smoke_uid", "chat_message", config=None, content="a long message" * 5, extra_xp=200)
-print(f"after 200 XP event: level={xp.get_state('smoke_uid').level}, fired={len(fired)}")
+xp.record_event(
+    "smoke_uid", "chat_message", config=None, content="a long message" * 5, extra_xp=200
+)
+print(
+    f"after 200 XP event: level={xp.get_state('smoke_uid').level}, fired={len(fired)}"
+)
 assert len(fired) >= 1
 print("OK")
 
@@ -133,6 +146,7 @@ print()
 print("=== Affinity tier_change event ===")
 fired_aff = []
 add_affinity_listener(lambda conf_uid, payload: fired_aff.append(payload))
+
 
 class AffCfg:
     enabled = True
@@ -150,6 +164,7 @@ class AffCfg:
 
 
 from src.lingxi_pet.affinity import get_affinity_manager
+
 amgr = get_affinity_manager("smoke_uid_aff", AffCfg())
 amgr.load()
 amgr.register_user_message("i love you")  # +1 base + 100 positive = big jump
@@ -161,21 +176,32 @@ print()
 print("=== PersonalityLoop.build_snapshot (smoke, no LLM) ===")
 loop = get_personality_loop()
 
+
 class _CC:
     conf_uid = "smoke_uid"
+
     def __init__(self):
         from src.lingxi_pet.config_manager.companion import (
-            PersonalityLoopConfig, LongTermMemoryConfig,
+            LongTermMemoryConfig,
+            PersonalityLoopConfig,
         )
+
         self.personality_loop_config = PersonalityLoopConfig()
         self.long_term_memory_config = LongTermMemoryConfig(backend="fts5")
         self.affinity_config = AffCfg()
-        from src.lingxi_pet.config_manager.companion import XPSystemConfig, PetMoodConfig
+        from src.lingxi_pet.config_manager.companion import (
+            PetMoodConfig,
+            XPSystemConfig,
+        )
+
         self.xp_config = XPSystemConfig()
         self.pet_mood_config = PetMoodConfig()
 
+
 snap = loop.build_snapshot("smoke_uid", query="草莓", character_config=_CC())
-print(f"snapshot: mood={snap.mood}, level={snap.xp_level}, affinity={snap.affinity_level}")
+print(
+    f"snapshot: mood={snap.mood}, level={snap.xp_level}, affinity={snap.affinity_level}"
+)
 print(f"recent_facts: {len(snap.recent_facts)} items")
 print("OK")
 

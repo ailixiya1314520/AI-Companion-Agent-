@@ -179,7 +179,9 @@ def _set_engine_language(engine: Any, language: str) -> Optional[str]:
     return None
 
 
-def _set_config_language(provider_config: Any, attr: Optional[str], language: str) -> None:
+def _set_config_language(
+    provider_config: Any, attr: Optional[str], language: str
+) -> None:
     """同步写回配置对象，避免引擎重建后语言又回到旧值。"""
     if provider_config is None or not attr or not language:
         return
@@ -190,7 +192,9 @@ def _set_config_language(provider_config: Any, attr: Optional[str], language: st
             pass
 
 
-def apply_to_context(context: Any, settings: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+def apply_to_context(
+    context: Any, settings: Optional[Dict[str, str]] = None
+) -> Dict[str, Any]:
     """把设置应用到 live TTS / ASR 引擎。
 
     Returns:
@@ -214,7 +218,9 @@ def apply_to_context(context: Any, settings: Optional[Dict[str, str]] = None) ->
     }
     if speech_language and tts_config is not None:
         provider_config = getattr(tts_config, tts_provider, None)
-        attr = _set_engine_language(getattr(context, "tts_engine", None), speech_language)
+        attr = _set_engine_language(
+            getattr(context, "tts_engine", None), speech_language
+        )
         if attr is None:
             # 引擎没有语言字段时，退一步尝试通过配置对象的已知属性名
             for candidate in _LANG_ATTR_CANDIDATES:
@@ -276,9 +282,7 @@ def describe_engines(context: Any) -> Dict[str, Any]:
     tts_config = getattr(character_config, "tts_config", None)
     tts_provider = _provider_key(tts_config, "tts_model")
     tts_engine = getattr(context, "tts_engine", None)
-    tts_field = next(
-        (a for a in _LANG_ATTR_CANDIDATES if hasattr(tts_engine, a)), None
-    )
+    tts_field = next((a for a in _LANG_ATTR_CANDIDATES if hasattr(tts_engine, a)), None)
     info["tts"] = {
         "provider": tts_provider,
         "switchable": bool(tts_field),
@@ -289,9 +293,7 @@ def describe_engines(context: Any) -> Dict[str, Any]:
     asr_config = getattr(character_config, "asr_config", None)
     asr_provider = _provider_key(asr_config, "asr_model")
     asr_engine = getattr(context, "asr_engine", None)
-    asr_field = next(
-        (a for a in _LANG_ATTR_CANDIDATES if hasattr(asr_engine, a)), None
-    )
+    asr_field = next((a for a in _LANG_ATTR_CANDIDATES if hasattr(asr_engine, a)), None)
     info["asr"] = {
         "provider": asr_provider,
         "switchable": bool(asr_field),
@@ -309,7 +311,9 @@ def options_payload() -> Dict[str, list]:
     }
 
 
-def update_settings(context: Any, patch: Dict[str, Any]) -> Tuple[Dict[str, str], Dict[str, Any]]:
+def update_settings(
+    context: Any, patch: Dict[str, Any]
+) -> Tuple[Dict[str, str], Dict[str, Any]]:
     """合并设置 → 落盘 → 立即应用到引擎。返回 (新设置, 生效情况)。"""
     merged = load_settings()
     for key in DEFAULTS:

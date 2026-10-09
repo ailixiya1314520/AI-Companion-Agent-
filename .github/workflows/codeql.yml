@@ -22,6 +22,10 @@ on:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
+    # 私有仓库没有 GitHub Advanced Security 时无法上传 code scanning 结果
+    # （报错 "Code scanning is not enabled for this repository"），直接跳过。
+    # 仓库转公开后此条件自动失效，CodeQL 恢复正常运行。
+    if: github.event.repository.private == false
     # Runner size impacts CodeQL analysis time. To learn more, please see:
     #   - https://gh.io/recommended-hardware-resources-for-running-codeql
     #   - https://gh.io/supported-runners-and-hardware-resources

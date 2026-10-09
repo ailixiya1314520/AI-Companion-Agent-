@@ -1,6 +1,7 @@
 # upgrade/comment_sync.py
-from typing import Dict
 from logging import Logger
+from typing import Dict
+
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 

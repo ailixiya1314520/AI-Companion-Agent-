@@ -251,12 +251,14 @@ class WebSocketHandler:
             # 2) 没有命中区域配置：退回 motionMap 的标签动作组
             if not pool:
                 motion_map: Dict[str, str] = model_dict.get("motionMap") or {}
-                pool = [g for g in motion_map.values() if _usable(g) and g.lower() != "talking"]
+                pool = [
+                    g
+                    for g in motion_map.values()
+                    if _usable(g) and g.lower() != "talking"
+                ]
             # 3) 连 motionMap 都没有：用模型自身提供的全部动作组
             if not pool:
-                pool = [
-                    g for g in available if g.lower() not in {"idle", "talking"}
-                ]
+                pool = [g for g in available if g.lower() not in {"idle", "talking"}]
             if not pool:
                 return None
 
@@ -499,9 +501,7 @@ class WebSocketHandler:
         if context is not None:
             self._schedule_proactive(client_uid, context)
 
-    def _select_proactive_prompt(
-        self, client_uid: str, candidates: List[str]
-    ) -> str:
+    def _select_proactive_prompt(self, client_uid: str, candidates: List[str]) -> str:
         """自进化人格闭环：用 :class:`PersonalityLoop` 上下文相关地挑 prompt。"""
         if not candidates:
             return ""

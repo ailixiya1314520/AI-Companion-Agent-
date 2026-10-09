@@ -57,9 +57,7 @@ def fts5_available() -> bool:
     try:
         conn = sqlite3.connect(":memory:")
         try:
-            conn.execute(
-                "CREATE VIRTUAL TABLE t USING fts5(x)"
-            )
+            conn.execute("CREATE VIRTUAL TABLE t USING fts5(x)")
             conn.execute("INSERT INTO t(x) VALUES (?)", ("hello",))
             conn.execute("SELECT x FROM t WHERE t MATCH ?", ("hello",)).fetchall()
             _FTS5_PROBED = True
@@ -364,9 +362,7 @@ class SqliteFtsIndex:
             if not tokens:
                 return []
             scored: List[Tuple[str, float]] = []
-            for row in self._conn.execute(
-                "SELECT id, text FROM facts"
-            ).fetchall():
+            for row in self._conn.execute("SELECT id, text FROM facts").fetchall():
                 hits = sum(1 for t in tokens if t in row["text"])
                 if hits > 0:
                     scored.append((row["id"], float(hits)))
@@ -502,7 +498,9 @@ class HybridMemoryManager:
     ) -> List[MemoryFact]:
         if not query:
             return []
-        top_k = max(1, min(50, int(top_k or getattr(self._config, "recall_top_k", 8) or 8)))
+        top_k = max(
+            1, min(50, int(top_k or getattr(self._config, "recall_top_k", 8) or 8))
+        )
 
         bm25_hits = self._index.bm25_search(query, limit=100)
         bm25_rank = [fid for fid, _ in bm25_hits]
@@ -566,7 +564,7 @@ class HybridMemoryManager:
         if not facts:
             return ""
         lines: List[str] = [
-            "\n\n## 你对这位用户的记忆（来自长期记忆，不要复述编号，也不要刻意表现\"我记得\"）"
+            '\n\n## 你对这位用户的记忆（来自长期记忆，不要复述编号，也不要刻意表现"我记得"）'
         ]
         for fact in facts:
             lines.append(f"- [{fact.category}] {fact.text}")
@@ -609,7 +607,9 @@ def migrate_json_to_sqlite(
         实际导入的条数。
     """
     json_path = json_path or os.path.join(STATE_DIR, f"{_safe_conf_uid(conf_uid)}.json")
-    sqlite_path = sqlite_path or os.path.join(STATE_DIR, f"{_safe_conf_uid(conf_uid)}.sqlite")
+    sqlite_path = sqlite_path or os.path.join(
+        STATE_DIR, f"{_safe_conf_uid(conf_uid)}.sqlite"
+    )
     if not os.path.exists(json_path):
         return 0
     if os.path.exists(sqlite_path):

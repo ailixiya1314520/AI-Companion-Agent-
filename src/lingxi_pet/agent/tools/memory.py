@@ -71,7 +71,9 @@ def remember_fact(text: str, category: str = "misc") -> str:
     """把一条关于用户的事实写入长期记忆。"""
     manager = _get_manager()
     if manager is None:
-        return "[error] 长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）。"
+        return (
+            "[error] 长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）。"
+        )
 
     text = (text or "").strip()
     if not text:
@@ -95,7 +97,9 @@ def recall_memory(query: str = "", top_k: int = 5) -> str:
     """按关键词检索长期记忆，返回相关的条目。"""
     manager = _get_manager()
     if manager is None:
-        return "[error] 长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）。"
+        return (
+            "[error] 长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）。"
+        )
 
     query = (query or "").strip()
     if not query:
@@ -127,7 +131,9 @@ def forget_memory(keyword: str) -> str:
     """按关键词删除长期记忆里匹配的条目。"""
     manager = _get_manager()
     if manager is None:
-        return "[error] 长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）。"
+        return (
+            "[error] 长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）。"
+        )
 
     keyword = (keyword or "").strip()
     if not keyword:

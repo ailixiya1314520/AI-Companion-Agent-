@@ -7,6 +7,7 @@ from typing import Any, Callable, Dict, List, Optional, Union  # 1. 确保导入
 import numpy as np
 from loguru import logger
 
+# Import necessary types from agent outputs
 from ..chat_history_manager import store_message
 from ..pet_mood import record_chat_event as record_pet_mood_event
 from ..service_context import ServiceContext
@@ -21,9 +22,6 @@ from .conversation_utils import (
 )
 from .tts_manager import TTSTaskManager
 from .types import WebSocketSend
-
-# Import necessary types from agent outputs
-from ..agent.output_types import SentenceOutput, AudioOutput
 
 
 async def process_single_conversation(

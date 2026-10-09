@@ -2065,7 +2065,10 @@ def create_routes(
         character_config = default_context_cache.character_config
         config = getattr(character_config, "long_term_memory_config", None)
         if config is None or not getattr(config, "enabled", True):
-            return None, "长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）"
+            return (
+                None,
+                "长期记忆未启用（conf.yaml 里 long_term_memory_config.enabled）",
+            )
         return (
             get_long_term_manager(conf_uid or character_config.conf_uid, config),
             "",

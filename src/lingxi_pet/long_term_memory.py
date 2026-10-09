@@ -410,9 +410,7 @@ def get_long_term_manager(conf_uid: str, config: Any) -> Any:
         # 配置可能被热切换，刷新引用但不丢已加载事实
         manager._config = config
         # 如果旧 manager 是 keyword 而新配置要求 hybrid，切换
-        if backend in {"fts5", "hybrid"} and isinstance(
-            manager, LongTermMemoryManager
-        ):
+        if backend in {"fts5", "hybrid"} and isinstance(manager, LongTermMemoryManager):
             try:
                 from .long_term_memory_hybrid import (
                     HybridMemoryManager,

@@ -1,10 +1,10 @@
 """MCP Server Manager for Open-LLM-Vtuber."""
 
-import shutil
 import json
-
+import shutil
 from pathlib import Path
-from typing import Dict, Optional, Union, Any
+from typing import Any, Dict, Optional, Union
+
 from loguru import logger
 
 from .types import MCPServer

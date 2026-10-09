@@ -58,9 +58,7 @@ async def look_at_screen(question: str = "") -> str:
         return "[error] 拿不到角色配置，无法截图分析。"
 
     proactive_config = getattr(character_config, "proactive_config", None)
-    provider = (
-        getattr(proactive_config, "screenshot_provider", "") or ""
-    ).strip()
+    provider = (getattr(proactive_config, "screenshot_provider", "") or "").strip()
     if not provider:
         return (
             "[error] 还没有配置视觉模型。请在 conf.yaml 的 proactive_config 里设置 "

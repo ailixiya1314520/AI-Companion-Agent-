@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from typing import Callable, Dict, Optional
+from typing import Callable, Optional
 
 from fastapi import WebSocket
 from loguru import logger

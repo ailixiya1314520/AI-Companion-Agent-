@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Optional, Any
+from typing import Any, Optional
 
 
 @dataclass

@@ -4,14 +4,14 @@ compatible endpoints for language generation where the language model is not
 trained using a ChatML format.
 """
 
-import requests
 import json
+from typing import Any, AsyncIterator, Dict, List
+
+import requests
 from jinja2 import Template
 from loguru import logger
-from typing import AsyncIterator, List, Dict, Any
 
 from .stateless_llm_interface import StatelessLLMInterface
-
 
 TEMPLATES = {
     "LLAMA3": {

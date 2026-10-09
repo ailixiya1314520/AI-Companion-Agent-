@@ -2,8 +2,8 @@
 import os
 from pathlib import Path
 
-from loguru import logger
 from elevenlabs.client import ElevenLabs
+from loguru import logger
 
 from .tts_interface import TTSInterface
 

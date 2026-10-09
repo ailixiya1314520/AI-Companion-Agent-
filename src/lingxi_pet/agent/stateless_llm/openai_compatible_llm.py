@@ -7,19 +7,19 @@ from typing import Any, AsyncIterator, Dict, List
 
 from loguru import logger
 from openai import (
+    NOT_GIVEN,
     APIConnectionError,
     APIError,
     AsyncOpenAI,
     AsyncStream,
-    RateLimitError,
     NotGiven,
-    NOT_GIVEN,
+    RateLimitError,
 )
 from openai.types.chat import ChatCompletionChunk
 from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
 
-from .stateless_llm_interface import StatelessLLMInterface
 from ...mcpp.types import ToolCallObject
+from .stateless_llm_interface import StatelessLLMInterface
 
 
 class AsyncLLM(StatelessLLMInterface):

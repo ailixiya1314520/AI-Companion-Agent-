@@ -1,4 +1,5 @@
 """Quick smoke test for the hybrid retrieval backend."""
+
 from __future__ import annotations
 
 import os

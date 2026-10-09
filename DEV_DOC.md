@@ -1067,9 +1067,9 @@ uv run run_server.py
 **接线入口**：`run_server.py` 在启动桌面感知之后调用：
 
 ```python
-loop.install_into_xp_system()              # XP → 内存活跃
+loop.install_into_xp_system()  # XP → 内存活跃
 add_affinity_listener(loop.on_affinity_change)  # 好感度 → 内存活跃
-loop.install_mood_nudge_listener(...)      # 内存活跃 → pet_mood nudge
+loop.install_mood_nudge_listener(...)  # 内存活跃 → pet_mood nudge
 ```
 
 `WebSocketServer.__init__` 把 ``PersonalityLoop.select_proactive_prompt``

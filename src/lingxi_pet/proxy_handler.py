@@ -2,9 +2,10 @@ import asyncio
 import json
 import uuid
 from typing import Dict, Optional
+
+import aiohttp
 from fastapi import WebSocket
 from loguru import logger
-import aiohttp
 from starlette.websockets import WebSocketDisconnect
 
 from .proxy_message_queue import ProxyMessageQueue

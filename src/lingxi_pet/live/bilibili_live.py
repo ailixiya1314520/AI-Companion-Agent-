@@ -1,14 +1,15 @@
 import asyncio
 import http.cookies
-import random
-import traceback
 import json
-from typing import Callable, Dict, Any, List, Optional
-from loguru import logger
+import os
+import random
+import sys
+import traceback
+from typing import Any, Callable, Dict, List, Optional
+
 import aiohttp
 import websockets
-import sys
-import os
+from loguru import logger
 
 from .live_interface import LivePlatformInterface
 
@@ -20,8 +21,8 @@ try:
     sys.path.insert(0, os.path.join(project_root, "blivedm"))
 
     import blivedm
-    from blivedm.models import web as web_models
     from blivedm.handlers import BaseHandler
+    from blivedm.models import web as web_models
 
     BLIVEDM_AVAILABLE = True
 except ImportError as e:

@@ -23,7 +23,6 @@ from src.lingxi_pet.desktop_awareness import (
 )
 from src.lingxi_pet.reminder_scheduler import get_reminder_scheduler
 from src.lingxi_pet.server import WebSocketServer
-from upgrade import select_language, sync_user_config
 
 os.environ["HF_HOME"] = str(Path(__file__).parent / "models")
 os.environ["MODELSCOPE_CACHE"] = str(Path(__file__).parent / "models")
@@ -149,9 +148,11 @@ def run(console_log_level: str):
                 )
             )
             # 升级 / 跃迁时把情绪推到 EXCITED（Live2D 表情会跟着切）
-            if personality_cfg is None or getattr(
-                personality_cfg, "nudge_mood_on_level_up", True
-            ) or getattr(personality_cfg, "nudge_mood_on_affinity_tier", True):
+            if (
+                personality_cfg is None
+                or getattr(personality_cfg, "nudge_mood_on_level_up", True)
+                or getattr(personality_cfg, "nudge_mood_on_affinity_tier", True)
+            ):
                 loop.install_mood_nudge_listener(
                     on_level_up=getattr(
                         personality_cfg, "nudge_mood_on_level_up", True

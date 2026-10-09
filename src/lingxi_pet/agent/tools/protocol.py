@@ -200,9 +200,7 @@ class ToolCallStreamFilter:
 # 2.5 流式剥离混在普通文本里的工具标签块
 # --------------------------------------------------------------------------
 # 完整的 <tool_call>...</tool_call> / <tool_result>...</tool_result> 块
-_TOOL_BLOCK_RE = re.compile(
-    r"<tool_(call|result)>.*?</tool_\1>", re.DOTALL
-)
+_TOOL_BLOCK_RE = re.compile(r"<tool_(call|result)>.*?</tool_\1>", re.DOTALL)
 # 开标签（兜底剥离用）
 _TOOL_OPEN_RE = re.compile(r"<tool_(call|result)>")
 # 非标准闭合标签：部分模型会输出自家特殊 token（例如 DeepSeek 的 DSML 标记）。
@@ -312,10 +310,11 @@ class ToolTagScrubber:
             idx = self._buf.rfind("<")
             if idx != -1:
                 tail = self._buf[idx:]
-                if "<tool_call>".startswith(tail) or "<tool_result>".startswith(
-                    tail
-                ) or "</tool_call>".startswith(tail) or "</tool_result>".startswith(
-                    tail
+                if (
+                    "<tool_call>".startswith(tail)
+                    or "<tool_result>".startswith(tail)
+                    or "</tool_call>".startswith(tail)
+                    or "</tool_result>".startswith(tail)
                 ):
                     out.append(self._buf[:idx])
                     self._buf = tail

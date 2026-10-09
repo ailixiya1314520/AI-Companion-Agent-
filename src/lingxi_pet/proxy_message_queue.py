@@ -1,6 +1,7 @@
 import asyncio
-from typing import Dict, Optional, Deque, Any, Callable
 from collections import deque
+from typing import Any, Callable, Deque, Dict, Optional
+
 from loguru import logger
 
 

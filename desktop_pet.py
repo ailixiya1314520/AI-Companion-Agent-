@@ -597,10 +597,7 @@ def start_hover_interactive_watch() -> None:
                 # 视口逻辑像素 → 物理像素
                 left = wx + r_left * dpi
                 top = wy + r_top * dpi
-                if (
-                    left <= cx <= left + r_w * dpi
-                    and top <= cy <= top + r_h * dpi
-                ):
+                if left <= cx <= left + r_w * dpi and top <= cy <= top + r_h * dpi:
                     hovering = True
                     break
 
@@ -1050,7 +1047,9 @@ def start_gpt_sovits() -> Optional[subprocess.Popen]:
         if wait_for_port(GPT_SOVITS_HOST, GPT_SOVITS_PORT, timeout=300, process=proc):
             log("[TTS] GPT-SoVITS API 已就绪，语音合成可用。")
         else:
-            log("[TTS] GPT-SoVITS API 启动超时/失败，语音可能不可用，详情见上方日志文件。")
+            log(
+                "[TTS] GPT-SoVITS API 启动超时/失败，语音可能不可用，详情见上方日志文件。"
+            )
 
     # 后台等待（首次加载模型要 1~3 分钟），不阻塞桌宠窗口出现
     threading.Thread(target=_wait_ready, daemon=True).start()
@@ -1148,9 +1147,7 @@ def main() -> int:
         default=None,
         help="桌宠位置：top-left / top-right / bottom-left / bottom-right / center（默认）",
     )
-    parser.add_argument(
-        "--no-pin", action="store_true", help="不要置顶窗口"
-    )
+    parser.add_argument("--no-pin", action="store_true", help="不要置顶窗口")
     parser.add_argument(
         "--no-server", action="store_true", help="只开窗口，不启动后端服务"
     )
@@ -1249,7 +1246,9 @@ def main() -> int:
     margin = int(args.margin * dpi)
     width = min(width, max(240, screen_w - margin * 2))
     height = min(height, max(240, screen_h - margin * 2))
-    x, y = _calc_position(position, left, top, screen_w, screen_h, width, height, margin)
+    x, y = _calc_position(
+        position, left, top, screen_w, screen_h, width, height, margin
+    )
     log(
         f"屏幕工作区 {screen_w}x{screen_h}（DPI {dpi:.2f}），"
         f"窗口放到 ({x}, {y})，尺寸 {width}x{height}"

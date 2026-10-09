@@ -1,15 +1,17 @@
-from typing import AsyncIterator, List, Dict, Any
-from .agent_interface import AgentInterface
-from ..output_types import SentenceOutput
-from ..transformers import (
-    sentence_divider,
-    actions_extractor,
-    tts_filter,
-    display_processor,
-)
+from typing import Any, AsyncIterator, Dict, List
+
+from letta_client import Letta
+
 from ...config_manager import TTSPreprocessorConfig
 from ..input_types import BatchInput, TextSource
-from letta_client import Letta
+from ..output_types import SentenceOutput
+from ..transformers import (
+    actions_extractor,
+    display_processor,
+    sentence_divider,
+    tts_filter,
+)
+from .agent_interface import AgentInterface
 
 
 class LettaAgent(AgentInterface):

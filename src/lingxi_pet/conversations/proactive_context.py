@@ -67,7 +67,9 @@ def _get_vision_llm(character_config: Any, provider_key: str) -> Optional[Any]:
 
     try:
         llm_configs = character_config.agent_config.llm_configs
-        config_dict: Dict[str, Any] = dict(llm_configs.model_dump().get(provider_key) or {})
+        config_dict: Dict[str, Any] = dict(
+            llm_configs.model_dump().get(provider_key) or {}
+        )
     except Exception as e:  # noqa: BLE001
         logger.warning(f"读取视觉模型配置 [{provider_key}] 失败：{e}")
         return None
@@ -93,9 +95,7 @@ def _get_vision_llm(character_config: Any, provider_key: str) -> Optional[Any]:
     return llm
 
 
-async def _analyze_screenshot(
-    jpeg: bytes, analysis_prompt: str, llm: Any
-) -> str:
+async def _analyze_screenshot(jpeg: bytes, analysis_prompt: str, llm: Any) -> str:
     """把截图交给视觉模型，返回文字描述（失败返回空串）。"""
     b64 = base64.b64encode(jpeg).decode("ascii")
     messages = [
@@ -172,7 +172,9 @@ async def build_proactive_context(
     if provider:
         llm = _get_vision_llm(character_config, provider)
         if llm is not None:
-            max_side = int(getattr(proactive_config, "screenshot_max_side", 1152) or 1152)
+            max_side = int(
+                getattr(proactive_config, "screenshot_max_side", 1152) or 1152
+            )
             jpeg = await asyncio.to_thread(_grab_screen_jpeg, max_side)
             if jpeg:
                 analysis = await _analyze_screenshot(

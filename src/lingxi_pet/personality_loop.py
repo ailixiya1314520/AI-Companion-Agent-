@@ -85,7 +85,15 @@ MOOD_KEYWORDS: Dict[str, List[str]] = {
     # 候选 prompt 中出现的关键词 → 该情绪加成
     PetMood.EXCITED.value: ["升级", "成就", "奖励", "庆祝", "棒", "开心", "终于", "喜"],
     PetMood.HAPPY.value: ["喜欢", "开心", "真好", "可爱", "舒服", "轻松"],
-    PetMood.CURIOUS.value: ["怎么样", "进展", "在忙", "今天", "最近", "做了啥", "忙什么"],
+    PetMood.CURIOUS.value: [
+        "怎么样",
+        "进展",
+        "在忙",
+        "今天",
+        "最近",
+        "做了啥",
+        "忙什么",
+    ],
     PetMood.CONCERNED.value: ["辛苦了", "还好吗", "累不累", "辛苦", "休息"],
     PetMood.IDLE.value: ["随便", "想到", "刚才", "突然", "顺便", "小事"],
 }
@@ -358,7 +366,9 @@ class PersonalityLoop:
                 if ltm_cfg is not None and getattr(ltm_cfg, "enabled", True):
                     mgr = get_long_term_manager(conf_uid, ltm_cfg)
                     top_k = min(3, int(getattr(ltm_cfg, "recall_top_k", 8) or 8))
-                    facts: List[MemoryFact] = mgr.search(query or "", top_k=top_k) if query else []
+                    facts: List[MemoryFact] = (
+                        mgr.search(query or "", top_k=top_k) if query else []
+                    )
                     snap.recent_facts = [fact.to_dict() for fact in facts]
             except Exception:  # noqa: BLE001
                 pass
@@ -408,6 +418,7 @@ class PersonalityLoop:
             from .xp_system import get_xp_system
 
             xp = get_xp_system()
+
             # 用一个「知道 personality_loop」的薄包装函数注册，
             # 避免 loop 自身的 on_xp_event 出现重复引用
             def _adapter(conf_uid: str, payload: Dict[str, Any]) -> None:
@@ -434,6 +445,7 @@ class PersonalityLoop:
 
         默认让 ``pet_mood`` 切到 ``EXCITED``，前端会收到广播切 Live2D 表情。
         """
+
         def _listener(conf_uid: str, payload: Dict[str, Any]) -> None:
             try:
                 kind = payload.get("kind")
@@ -447,9 +459,7 @@ class PersonalityLoop:
                     reason = "解锁了新成就"
                 elif kind == "affinity_tier_change" and on_tier_up:
                     mood = PetMood.EXCITED
-                    reason = (
-                        f"关系升到了「{payload.get('level_name', '熟悉')}」"
-                    )
+                    reason = f"关系升到了「{payload.get('level_name', '熟悉')}」"
                 if mood is not None:
                     get_pet_mood_machine().set_mood(conf_uid, mood, reason)
             except Exception:  # noqa: BLE001

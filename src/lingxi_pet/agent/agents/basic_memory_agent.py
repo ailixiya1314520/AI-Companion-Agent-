@@ -3,10 +3,6 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Literal, Optional, 
 from loguru import logger
 
 from prompts import prompt_loader
-from ...mcpp.tool_manager import ToolManager
-from ...mcpp.json_detector import StreamJSONDetector
-from ...mcpp.types import ToolCallObject
-from ...mcpp.tool_executor import ToolExecutor
 
 from ...chat_history_manager import get_history
 from ...config_manager import TTSPreprocessorConfig

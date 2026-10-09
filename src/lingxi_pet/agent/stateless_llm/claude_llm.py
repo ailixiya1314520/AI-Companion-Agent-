@@ -6,7 +6,7 @@ for language generation.
 import json
 from typing import Any, AsyncIterator, Dict, List
 
-from anthropic import AsyncAnthropic, AsyncStream, NOT_GIVEN
+from anthropic import NOT_GIVEN, AsyncAnthropic
 from loguru import logger
 
 from .stateless_llm_interface import StatelessLLMInterface

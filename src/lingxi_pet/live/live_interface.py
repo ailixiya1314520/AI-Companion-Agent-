@@ -1,6 +1,6 @@
-from abc import ABC, abstractmethod
 import asyncio
-from typing import Callable, Dict, Any
+from abc import ABC, abstractmethod
+from typing import Any, Callable, Dict
 
 
 class LivePlatformInterface(ABC):

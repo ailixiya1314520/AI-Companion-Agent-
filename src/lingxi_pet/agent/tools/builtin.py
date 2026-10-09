@@ -628,9 +628,7 @@ def search_on_site(site: str, keyword: str) -> str:
     built = _build_site_search_url(site, keyword)
     if built is None:
         # 站点不认识：退回全网搜索，保证「至少能搜到」
-        url = "https://www.bing.com/search?q=" + quote_plus(
-            f"{site} {keyword}".strip()
-        )
+        url = "https://www.bing.com/search?q=" + quote_plus(f"{site} {keyword}".strip())
         error = _open_url(url)
         if error:
             return f"失败：搜索时出错：{error}。"

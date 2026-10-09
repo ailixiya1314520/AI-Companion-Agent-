@@ -5,7 +5,9 @@
 import time
 
 from upgrade_codes.upgrade_core.constants import TEXTS
-from upgrade_codes.upgrade_core.language import select_language  # noqa: F401  (run_server 兼容导入)
+from upgrade_codes.upgrade_core.language import (
+    select_language,  # noqa: F401  (run_server 兼容导入)
+)
 from upgrade_codes.upgrade_manager import UpgradeManager
 
 upgrade_manager: UpgradeManager | None = None

@@ -1,6 +1,8 @@
+from typing import ClassVar, Dict, List
+
 from pydantic import Field
-from typing import Dict, ClassVar, List
-from .i18n import I18nMixin, Description
+
+from .i18n import Description, I18nMixin
 
 
 class BiliBiliLiveConfig(I18nMixin):
