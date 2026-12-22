@@ -16,7 +16,7 @@
       "joy": 3,
       "smirk": 3,
       "sadness": 1,
-      "surprise": 3
+      "surprise": 4
     },
     "motionMap": {
       "idle": "Idle",
@@ -49,7 +49,8 @@
         "HeadShake": 20,
         "Happy": 15
       }
-    }
+    },
+    "pointerInteractive": true
   },
   {
     "name": "shizuku",
@@ -159,7 +160,7 @@
   },
   {
     "name": "mao_pro",
-    "description": "Cubism 官方示例 Mao（全手臂绑定：19 个 Arm/Hand/Shoulder 参数）",
+    "description": "Cubism 官方示例 Mao（全手臂绑定 + 11 组参数级姿态 poseMap）",
     "url": "/live2d-models/mao_pro/mao_pro.model3.json",
     "kScale": 0.3,
     "initialXshift": 0,
@@ -189,6 +190,20 @@
         "TapBody": 20,
         "Special": 10
       }
-    }
+    },
+    "poseMap": {
+      "arm_bend": 8,
+      "arms_up": 9,
+      "wave_hi": 10,
+      "arms_cross": 11,
+      "akimbo": 12,
+      "think": 13,
+      "lean_forward": 14,
+      "lean_back": 15,
+      "shrug": 16,
+      "wand_raise": 17,
+      "reset": 18
+    },
+    "pointerInteractive": true
   }
 ]

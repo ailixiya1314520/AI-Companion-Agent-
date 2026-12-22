@@ -29,7 +29,9 @@
       "happy": "Happy",
       "confused": "Confused",
       "surprise": "Exclamation",
-      "special": "Special"
+      "special": "Special",
+      "wave_arm": "ArmWave",
+      "bounce": "BodyBounce"
     },
     "tapMotions": {
       "body": {
@@ -37,7 +39,9 @@
         "Greeting": 20,
         "Wind": 15,
         "Nod": 15,
-        "Special": 20
+        "Special": 20,
+        "ArmWave": 15,
+        "BodyBounce": 10
       },
       "head": {
         "TapHead": 40,
@@ -155,7 +159,7 @@
   },
   {
     "name": "mao_pro",
-    "description": "",
+    "description": "Cubism 官方示例 Mao（全手臂绑定：19 个 Arm/Hand/Shoulder 参数）",
     "url": "/live2d-models/mao_pro/mao_pro.model3.json",
     "kScale": 0.3,
     "initialXshift": 0,
@@ -174,17 +178,16 @@
     },
     "motionMap": {
       "idle": "Idle",
-      "tap_body": "",
-      "shake": "",
-      "flick_head": "",
-      "special": ""
+      "tap_body": "TapBody",
+      "special": "Special"
     },
     "tapMotions": {
-      "HitAreaHead": {
-        "": 1
+      "head": {
+        "TapBody": 10
       },
-      "HitAreaBody": {
-        "": 1
+      "body": {
+        "TapBody": 20,
+        "Special": 10
       }
     }
   }

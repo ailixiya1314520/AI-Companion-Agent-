@@ -24,6 +24,23 @@ _MOTION_REMOVE_LOOSE_RE = re.compile(
 )
 _TAG_STRIP_CHARS = " \t!！?？。，,.;；:：~～*^'\"`)）}】]>"
 
+# 姿态（pose）tag 的两种写法：
+#   标准格式：[pose:arms_cross]
+#   松散格式：pose:arms_cross / 姿态：arms_cross（要求前后无字母，避免误伤 expose / purpose）
+_POSE_BRACKET_RE = re.compile(
+    r"[\[【]\s*pose\s*[:：]\s*([^\]】]+?)\s*[\]】]", re.IGNORECASE
+)
+_POSE_LOOSE_RE = re.compile(
+    r"(?<![a-zA-Z\[【])pose\s*[:：]\s*([a-zA-Z0-9_\-]+)", re.IGNORECASE
+)
+_POSE_REMOVE_BRACKET_RE = re.compile(
+    r"[\[【]\s*pose\s*[:：]\s*[^\]】]+?\s*[\]】]\s*", re.IGNORECASE
+)
+_POSE_REMOVE_LOOSE_RE = re.compile(
+    r"(?<![a-zA-Z\[【])pose\s*[:：]\s*[a-zA-Z0-9_\-]+\s*[!！?？。，,.;；:：~～]*\s*",
+    re.IGNORECASE,
+)
+
 # This class will only prepare the payload for the live2d model
 # the process of sending the payload should be done by the caller
 # This class is **Not responsible** for sending the payload to the server
@@ -93,6 +110,18 @@ class Live2dModel:
         # 该模型在 model.json 里实际存在的动作组名集合（用于合法性校验）
         self.available_motion_groups: set = self._collect_motion_groups(
             self.model_info, loader=self._load_file_content
+        )
+
+        # ---- 姿态映射：model_dict.json 的 poseMap 字段。
+        # 与 emotionMap 一样指向 expression 数组的整数索引，但语义是
+        # 「参数级身体姿态」——对应注册在 model3.json Expressions 末尾的
+        # exp_pose_*.exp3.json（Blend=Overwrite，锁手臂/肩/身体参数）。
+        pose_map_raw = self.model_info.get("poseMap") or {}
+        self.pose_map: dict = {
+            str(k).strip().lower(): int(v) for k, v in pose_map_raw.items()
+        }
+        self.pose_str: str = " ".join(
+            [f"[pose:{key}]" for key in self.pose_map.keys()]
         )
 
     def _load_file_content(self, file_path: str) -> str:
@@ -358,5 +387,62 @@ class Live2dModel:
         out = _MOTION_REMOVE_BRACKET_RE.sub(" ", target_str)
         out = _MOTION_REMOVE_LOOSE_RE.sub(" ", out)
         # 收尾：清掉删空后残留的多余空白
+        out = re.sub(r"[ \t]{2,}", " ", out)
+        return out.strip() if out != target_str else out
+
+    # ====================================================================
+    # 姿态（Pose）相关 API
+    #
+    # 设计要点：
+    # - ``[pose:arms_cross]`` 让 LLM 摆出「参数级身体姿态」；
+    # - poseMap 的值是 expression 索引，与 emotionMap 走同一条
+    #   ``Actions.expressions`` 通道直达前端 setExpression —— 前端零改动；
+    # - 对应的 exp_pose_*.exp3.json 用 Overwrite blend 锁定手臂/肩/身体
+    #   参数，idle motion 无法覆盖，姿态得以保持。
+    # ====================================================================
+
+    def pose_tags(self) -> List[str]:
+        """返回该模型全部「姿态 tag」名称（按 ``poseMap`` 注册顺序）。"""
+        return list(self.pose_map.keys())
+
+    def has_pose_tag(self, tag: str) -> bool:
+        return str(tag or "").strip().lower() in self.pose_map
+
+    def extract_pose(self, str_to_check: str) -> List[int]:
+        """从文本里扫出 ``[pose:tag]``（兼容 ``pose:tag`` 松散写法）。
+
+        Returns:
+            list: expression 索引列表（去重保序），供前端 setExpression 使用。
+        """
+        if not str_to_check or not self.pose_map:
+            return []
+
+        def _clean(tag: str) -> str:
+            return tag.strip().strip(_TAG_STRIP_CHARS).lower()
+
+        results: List[int] = []
+
+        def _try_add(raw_tag: str) -> None:
+            tag = _clean(raw_tag)
+            if tag in self.pose_map:
+                index = self.pose_map[tag]
+                if index not in results:
+                    results.append(index)
+
+        text = str(str_to_check)
+        for match in _POSE_BRACKET_RE.finditer(text):
+            _try_add(match.group(1))
+        # 松散格式：先删掉标准格式，避免 "[pose:think]" 被重复扫出
+        rest = _POSE_BRACKET_RE.sub(" ", text)
+        for match in _POSE_LOOSE_RE.finditer(rest):
+            _try_add(match.group(1))
+        return results
+
+    def remove_pose_keywords(self, target_str: str) -> str:
+        """把文本里所有姿态 token 抠掉，返回干净字符串（未知 tag 一并删除）。"""
+        if not target_str:
+            return target_str
+        out = _POSE_REMOVE_BRACKET_RE.sub(" ", target_str)
+        out = _POSE_REMOVE_LOOSE_RE.sub(" ", out)
         out = re.sub(r"[ \t]{2,}", " ", out)
         return out.strip() if out != target_str else out

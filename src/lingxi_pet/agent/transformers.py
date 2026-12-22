@@ -92,6 +92,17 @@ def actions_extractor(live2d_model: Live2dModel):
                         motion = live2d_model.extract_motion(sentence.text)
                         if motion:
                             actions.motion = motion
+                    # 姿态：复用 expressions 通道（poseMap 值就是 expression
+                    # 索引）。pose 放在列表末尾 —— 前端逐个 setExpression，
+                    # 最后一次生效，保证姿态不被同一句的表情覆盖。
+                    if getattr(live2d_model, "pose_map", None):
+                        pose_indexes = live2d_model.extract_pose(sentence.text)
+                        if pose_indexes:
+                            merged = list(actions.expressions or [])
+                            for idx in pose_indexes:
+                                if idx not in merged:
+                                    merged.append(idx)
+                            actions.expressions = merged
                 yield sentence, actions
 
         return wrapper
@@ -142,10 +153,12 @@ def display_processor(live2d_model: Live2dModel = None):
                             elif tag.state == TagState.END:
                                 text = ")"
 
-                # 剥离表情 / 动作 tag（模型未配置对应 map 时等价于原样返回）
+                # 剥离表情 / 动作 / 姿态 tag（模型未配置对应 map 时等价于原样返回）
                 if live2d_model is not None:
                     text = live2d_model.remove_emotion_keywords(text)
                     text = live2d_model.remove_motion_keywords(text)
+                    if getattr(live2d_model, "pose_map", None):
+                        text = live2d_model.remove_pose_keywords(text)
 
                 display = DisplayText(text=text)  # Simplified DisplayText creation
                 yield sentence, display, actions

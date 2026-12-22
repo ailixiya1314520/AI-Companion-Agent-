@@ -239,7 +239,11 @@ DASHBOARD_PAGE = r"""<!doctype html>
   </div>
 
   <div class="card" style="grid-column: 1 / -1;">
-    <h2>记忆库 <span class="tag" id="memTag">—</span></h2>
+    <h2>记忆库 <span class="tag" id="memTag">—</span>
+      <span style="flex:1"></span>
+      <button class="btn primary" id="exportMdBtn" title="导出「关系资产」档案：全部记忆 + 留存率 + 本周回忆周报">📤 导出关系资产</button>
+      <button class="btn" id="exportJsonBtn" title="导出全部记忆的 JSON 结构化备份">JSON 备份</button>
+    </h2>
     <div class="scroll" id="memBody"><div class="empty">加载中…</div></div>
   </div>
 
@@ -671,6 +675,14 @@ async function refresh() {
 }
 
 $("refreshBtn").addEventListener("click", () => throttledRefresh(true));
+
+// ---------------- 关系资产导出 ----------------
+$("exportMdBtn").addEventListener("click", () => {
+  window.location.href = "/api/memory/export?format=markdown";
+});
+$("exportJsonBtn").addEventListener("click", () => {
+  window.location.href = "/api/memory/export?format=json";
+});
 
 // ---------------- 本周回忆 ----------------
 function renderReport(rep) {

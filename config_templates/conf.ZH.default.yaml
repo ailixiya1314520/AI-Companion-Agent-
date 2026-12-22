@@ -13,6 +13,7 @@ system_config:
   tool_prompts: # 要插入到角色提示词中的工具提示词
     live2d_expression_prompt: "live2d_expression_prompt" # 将追加到系统提示末尾，让 LLM（大型语言模型）包含控制面部表情的关键字。支持的关键字将自动加载到 `[<insert_emomap_keys>]` 的位置。
     live2d_motion_prompt: "live2d_motion_prompt" # 动作提示词：让 LLM 在合适时机插入 `[motion:tag]`，tag 会自动从 `model_dict.json` 的 `motionMap` 加载到 `[<insert_motionmap_keys>]`。
+    live2d_pose_prompt: "live2d_pose_prompt" # 姿态提示词：让 LLM 在合适时机插入 `[pose:tag]`（保持型身体姿势：手臂弯曲 / 抱胸 / 叉腰 / 身体前倾后仰等），tag 自动从 `model_dict.json` 的 `poseMap` 加载到 `[<insert_posemap_keys>]`。姿态以 expression 文件注册在模型 Expressions 数组末尾，前端零改动。
     # 启用 think_tag_prompt 可让不具备思考输出的 LLM 也能展示内心想法、心理活动和动作（以括号形式呈现），但不会进行语音合成。更多详情请参考 think_tag_prompt。
     # think_tag_prompt: 'think_tag_prompt'
     # live_prompt: 'live_prompt'

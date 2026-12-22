@@ -3,6 +3,7 @@
 import json
 import os
 from datetime import datetime
+from urllib.parse import quote
 
 # 核心改动 2: 保持这个类型检查导入，它不会导致循环
 from typing import TYPE_CHECKING, Any, Dict, Optional
@@ -1580,6 +1581,142 @@ PET_BRIDGE_SHIM = """
   }
   .pet-win-grip:hover { filter: brightness(1.15); }
 </style>
+
+<script>
+/* ---------------------------------------------------------------------------
+ * 视线模式切换（点击模型切换）：
+ *   follow = 眼睛/头看向鼠标
+ *   normal = 正常模式（视线回中，模型自由播放 idle / 动作）
+ *
+ * 实现要点：前端产物没有暴露模型实例，但 bundle 把 PIXI 挂到了 window。
+ * 这里 patch PIXI.Container.prototype.addChild 抓到 Live2DModel（首个带
+ * internalModel.motionManager 的子节点），然后：
+ *   - follow 模式：自己监听 pointermove 调 model.focus（与 autoFocus 双保险）
+ *   - normal 模式：把 model.focus 换成空函数吞掉 autoFocus 的自动跟随，
+ *     再把 focusController 归位到 (0,0)，视线立即回正
+ * 单击（位移 < 8px、按压 < 600ms）即切换，切换时播一个动作反馈。
+ * 调试口：window.petGaze.mode() / toggle() / set('follow'|'normal')
+ * --------------------------------------------------------------------------- */
+(function () {
+  "use strict";
+  var mode = "follow";            // 默认看鼠标
+  var model = null;
+  var origFocus = null;
+  var tipTimer = null;
+
+  function toast(text) {
+    try {
+      var el = document.getElementById("pet-gaze-tip");
+      if (!el) {
+        el = document.createElement("div");
+        el.id = "pet-gaze-tip";
+        el.style.cssText = [
+          "position:fixed", "top:12px", "left:50%", "transform:translateX(-50%)",
+          "padding:5px 14px", "border-radius:999px", "font-size:12px",
+          "color:#fff", "pointer-events:none", "z-index:99999",
+          "opacity:0", "transition:opacity .25s ease",
+          "background:linear-gradient(135deg,rgba(255,122,176,.92),rgba(182,168,240,.92))",
+          "box-shadow:0 4px 14px rgba(255,122,176,.4)", "white-space:nowrap"
+        ].join(";");
+        document.body.appendChild(el);
+      }
+      el.textContent = text;
+      requestAnimationFrame(function () { el.style.opacity = "1"; });
+      clearTimeout(tipTimer);
+      tipTimer = setTimeout(function () { el.style.opacity = "0"; }, 1500);
+    } catch (err) { /* 忽略 UI 失败 */ }
+  }
+
+  function playGroup(group) {
+    try {
+      if (model && typeof model.motion === "function") {
+        model.motion(group, undefined, 3); // 3 = FORCE
+      }
+    } catch (err) { /* 模型未就绪时忽略 */ }
+  }
+
+  function applyMode(announce) {
+    if (!model || !origFocus) { return; }
+    if (mode === "follow") {
+      model.focus = origFocus;                    // 恢复跟随
+    } else {
+      model.focus = function () {};               // 吞掉 autoFocus 自动跟随
+      try { model.internalModel.focusController.focus(0, 0); } catch (err) {}
+    }
+    if (announce !== false) {
+      toast(mode === "follow" ? "👀 跟随鼠标" : "💤 正常模式");
+    }
+  }
+
+  function toggle() {
+    mode = mode === "follow" ? "normal" : "follow";
+    applyMode();
+    // 切到跟随 → 打招呼；切回正常 → 点头确认
+    playGroup(mode === "follow" ? "Greeting" : "Nod");
+  }
+
+  window.petGaze = {
+    mode: function () { return mode; },
+    toggle: toggle,
+    set: function (m) {
+      if (m === "follow" || m === "normal") { mode = m; applyMode(); }
+    }
+  };
+
+  function toRendererXY(e) {
+    var canvas = document.getElementById("canvas") ||
+                 document.querySelector("canvas");
+    if (!canvas) { return { x: e.clientX, y: e.clientY }; }
+    var r = canvas.getBoundingClientRect();
+    if (!r.width || !r.height) { return { x: e.clientX, y: e.clientY }; }
+    // css 坐标 → pixi renderer 全局坐标（与 tap / focus 使用的坐标系一致）
+    return {
+      x: (e.clientX - r.left) * (canvas.width / r.width),
+      y: (e.clientY - r.top) * (canvas.height / r.height)
+    };
+  }
+
+  window.addEventListener("pointermove", function (e) {
+    if (!model || mode !== "follow" || !origFocus) { return; }
+    var p = toRendererXY(e);
+    origFocus.call(model, p.x, p.y);
+  }, { passive: true });
+
+  // 单击切换（拖动窗口 / 长按不算）
+  var downX = 0, downY = 0, downT = 0;
+  window.addEventListener("pointerdown", function (e) {
+    downX = e.clientX; downY = e.clientY; downT = Date.now();
+  }, true);
+  window.addEventListener("pointerup", function (e) {
+    if (!model) { return; }
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) { return; }
+    if (Date.now() - downT > 600) { return; }
+    toggle();
+  }, true);
+
+  // 轮询等 bundle 暴露 PIXI → patch addChild 抓模型实例
+  var timer = setInterval(function () {
+    if (!window.PIXI || !window.PIXI.Container) { return; }
+    clearInterval(timer);
+    if (window.PIXI.Container.prototype.__petGazePatched) { return; }
+    window.PIXI.Container.prototype.__petGazePatched = true;
+    var origAdd = window.PIXI.Container.prototype.addChild;
+    window.PIXI.Container.prototype.addChild = function (child) {
+      var result = origAdd.apply(this, arguments);
+      try {
+        if (!model && child && child.internalModel &&
+            child.internalModel.motionManager) {
+          model = child;
+          origFocus = child.focus.bind(child);
+          applyMode(false);
+          console.log("[pet-gaze] model captured, mode =", mode);
+        }
+      } catch (err) { /* 忽略 */ }
+      return result;
+    };
+  }, 60);
+})();
+</script>
 """
 
 
@@ -2778,6 +2915,144 @@ def create_routes(
             logger.warning(f"memory consolidate failed: {exc}")
             return {"ok": False, "error": f"梳理失败：{exc}"}
         return {"ok": True, "report": report, **_memory_payload(manager)}
+
+    @router.get("/api/memory/export")
+    async def export_memory(
+        format: str = "markdown",
+        persona_id: Optional[str] = None,
+        conf_uid: Optional[str] = None,
+    ):
+        """一键导出「关系资产档案」。
+
+        ``?format=markdown``（默认）→ 人类可读的关系档案（记忆按分类分组 +
+        留存率 + 本周回忆周报）；``?format=json`` → 完整结构化备份。
+        返回附件下载，不会写进任何远端。
+        """
+        character_config = default_context_cache.character_config
+        uid = _pick_persona_id(persona_id, conf_uid) or character_config.persona_id
+        manager, reason = _memory_manager(uid)
+        if manager is None:
+            return {"ok": False, "enabled": False, "error": reason}
+
+        payload = _memory_payload(manager)
+        facts = payload.get("facts", [])
+        generated = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+        if format == "json":
+            body = json.dumps(
+                {
+                    "persona_id": uid,
+                    "exported_at": generated,
+                    "count": payload.get("count"),
+                    "backend": payload.get("backend"),
+                    "facts": facts,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            filename = f"关系资产_{uid}_{datetime.now():%Y%m%d}.json"
+            return Response(
+                content=body,
+                media_type="application/json; charset=utf-8",
+                headers={
+                    "Content-Disposition": (
+                        f"attachment; filename*=UTF-8''{quote(filename)}"
+                    )
+                },
+            )
+
+        # ---- Markdown「关系资产」档案 ----
+        CATEGORY_TITLES = {
+            "identity": "🪪 身份与称呼",
+            "preference": "💖 喜好与偏好",
+            "event": "📅 一起经历的事",
+            "relationship": "🤝 关系相关",
+            "task": "📌 约定与任务",
+            "misc": "🗂 其他",
+        }
+        grouped: Dict[str, list] = {}
+        for f in facts:
+            grouped.setdefault(f.get("category", "misc"), []).append(f)
+
+        lines = [
+            f"# 关系资产档案 · {uid}",
+            "",
+            f"> 导出时间：{generated} ｜ 记忆总数：{payload.get('count', len(facts))} 条"
+            f" ｜ 存储后端：{payload.get('backend') or '-'}"
+            f"（vector={'开' if payload.get('vector_enabled') else '关'}）",
+            "",
+        ]
+
+        for key, title in CATEGORY_TITLES.items():
+            items = grouped.get(key)
+            if not items:
+                continue
+            lines.append(f"## {title}（{len(items)} 条）")
+            lines.append("")
+            for f in items:
+                retention = f.get("retention")
+                ret_txt = (
+                    f"留存 {round(float(retention) * 100)}%"
+                    if retention is not None
+                    else ""
+                )
+                meta = " ｜ ".join(
+                    part
+                    for part in (
+                        f.get("stage"),
+                        f"召回 {f.get('hits', 0)} 次",
+                        ret_txt,
+                        str(f.get("added_at") or ""),
+                    )
+                    if part
+                )
+                lines.append(f"- {f.get('text', '')}")
+                if meta:
+                    lines.append(f"  - *{meta}*")
+            lines.append("")
+
+        # 附上周报（有缓存才放，不现场调 LLM）
+        weekly = load_weekly_report(uid)
+        if weekly.get("ok"):
+            lines += [
+                "---",
+                "",
+                "## 本周回忆（最近一期周报）",
+                "",
+                f"*生成于 {weekly.get('generated_at', '')} · "
+                f"本周 {weekly.get('week_messages', '?')} 条消息*",
+                "",
+                weekly.get("summary", ""),
+            ]
+            highlights = weekly.get("highlights") or []
+            if highlights:
+                lines.append("")
+                lines.extend(f"- ✨ {h}" for h in highlights)
+            if weekly.get("favorite_quote"):
+                lines.append("")
+                lines.append(f"> 「{weekly.get('favorite_quote')}」")
+            if weekly.get("next_week"):
+                lines.append("")
+                lines.append(f"下周的小愿望：{weekly.get('next_week')}")
+            lines.append("")
+
+        lines += [
+            "---",
+            "",
+            f"*本档案由灵汐桌宠自动整理 · 数据仅存于本机*",
+        ]
+
+        body = "\n".join(lines)
+        filename = f"关系资产_{uid}_{datetime.now():%Y%m%d}.md"
+        return Response(
+            content=body,
+            media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": (
+                    f"attachment; filename*=UTF-8''{quote(filename)}"
+                )
+            },
+        )
 
     # ------------------------------------------------------------------ #
     # 人格快照：羁绊 / 情绪曲线 / 心阁留存（可视化面板用）                #

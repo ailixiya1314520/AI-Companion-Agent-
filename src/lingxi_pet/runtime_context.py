@@ -377,6 +377,15 @@ class RuntimeContext:
                         "",
                         prompt_content,
                     )
+            elif prompt_name == "live2d_pose_prompt":
+                # 仅在模型配了 poseMap 时替换；空表则整段抠掉，避免 LLM 编造 pose
+                pose_str = getattr(self.live2d_model, "pose_str", "") or ""
+                if pose_str:
+                    prompt_content = prompt_content.replace(
+                        "[<insert_posemap_keys>]", pose_str
+                    )
+                else:
+                    prompt_content = ""
 
             if prompt_name == "mcp_prompt":
                 continue

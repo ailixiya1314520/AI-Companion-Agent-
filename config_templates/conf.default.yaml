@@ -13,6 +13,11 @@ system_config:
     # Live2D body motion prompt: tells the LLM to insert `[motion:tag]` when appropriate; available tags
     # are loaded from `model_dict.json`'s `motionMap` into `[<insert_motionmap_keys>]`.
     live2d_motion_prompt: "live2d_motion_prompt"
+    # Live2D pose prompt: sustained body postures (arm bend / cross arms / akimbo / lean...).
+    # Tags are loaded from `model_dict.json`'s `poseMap` into `[<insert_posemap_keys>]`.
+    # The pose itself is an expression file registered at the end of the model's
+    # Expressions array, so the frontend needs zero changes.
+    live2d_pose_prompt: "live2d_pose_prompt"
     # Enable think_tag_prompt to let LLMs without thinking output show inner thoughts, mental activities and actions (in parentheses format) without voice synthesis. See think_tag_prompt for more details.
     # think_tag_prompt: 'think_tag_prompt'
     # live_prompt: 'live_prompt'
