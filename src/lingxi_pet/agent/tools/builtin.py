@@ -29,12 +29,33 @@ _WEATHER_LOCK = threading.Lock()
 
 # WMO weather code → 中文描述
 _WMO_CODES: dict[int, str] = {
-    0: "晴", 1: "大致晴朗", 2: "局部多云", 3: "阴",
-    45: "有雾", 48: "雾凇", 51: "小毛毛雨", 53: "毛毛雨", 55: "大毛毛雨",
-    56: "冻毛毛雨", 57: "强冻毛毛雨", 61: "小雨", 63: "中雨", 65: "大雨",
-    66: "冻雨", 67: "强冻雨", 71: "小雪", 73: "中雪", 75: "大雪",
-    77: "雪粒", 80: "小阵雨", 81: "阵雨", 82: "强阵雨",
-    85: "小阵雪", 86: "大阵雪", 95: "雷阵雨", 96: "雷阵雨伴冰雹",
+    0: "晴",
+    1: "大致晴朗",
+    2: "局部多云",
+    3: "阴",
+    45: "有雾",
+    48: "雾凇",
+    51: "小毛毛雨",
+    53: "毛毛雨",
+    55: "大毛毛雨",
+    56: "冻毛毛雨",
+    57: "强冻毛毛雨",
+    61: "小雨",
+    63: "中雨",
+    65: "大雨",
+    66: "冻雨",
+    67: "强冻雨",
+    71: "小雪",
+    73: "中雪",
+    75: "大雪",
+    77: "雪粒",
+    80: "小阵雨",
+    81: "阵雨",
+    82: "强阵雨",
+    85: "小阵雪",
+    86: "大阵雪",
+    95: "雷阵雨",
+    96: "雷阵雨伴冰雹",
     99: "强雷阵雨伴冰雹",
 }
 
@@ -68,7 +89,11 @@ def _geocode(city: str) -> tuple[float, float, str] | None:
     if not results:
         return None
     first = results[0]
-    return float(first["latitude"]), float(first["longitude"]), str(first.get("name", city))
+    return (
+        float(first["latitude"]),
+        float(first["longitude"]),
+        str(first.get("name", city)),
+    )
 
 
 def _fetch_weather(city: str) -> str:
@@ -76,7 +101,9 @@ def _fetch_weather(city: str) -> str:
 
     geo = _geocode(city)
     if geo is None:
-        return f"没找到「{city}」这个地方，试试更常见的写法（如 北京、上海、Hangzhou）？"
+        return (
+            f"没找到「{city}」这个地方，试试更常见的写法（如 北京、上海、Hangzhou）？"
+        )
 
     lat, lon, canonical = geo
     url = "https://api.open-meteo.com/v1/forecast"

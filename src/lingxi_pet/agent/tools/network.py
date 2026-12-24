@@ -26,7 +26,6 @@ import platform
 import re
 import shutil
 import subprocess
-import time
 from datetime import datetime
 from html import unescape
 from pathlib import Path
@@ -67,7 +66,9 @@ _BING_FALLBACK = "https://www.bing.com/search?q={q}"
 # 简易 HTML 标签剥离（足以应付大多数搜索结果片段）
 _TAG_RE = re.compile(r"<[^>]+>")
 _MULTI_WS_RE = re.compile(r"\s+")
-_HREF_RE = re.compile(r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL)
+_HREF_RE = re.compile(
+    r'<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.IGNORECASE | re.DOTALL
+)
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +240,6 @@ def _clipboard_read_impl() -> Optional[str]:
         if system == "Windows":
             # 用 ctypes 直接读剪贴板，避免额外依赖
             import ctypes
-            from ctypes import wintypes
 
             user32 = ctypes.windll.user32
             kernel32 = ctypes.windll.kernel32
@@ -289,7 +289,6 @@ def _clipboard_write_impl(text: str) -> bool:
     try:
         if system == "Windows":
             import ctypes
-            from ctypes import wintypes
 
             user32 = ctypes.windll.user32
             kernel32 = ctypes.windll.kernel32
@@ -329,9 +328,7 @@ def _clipboard_write_impl(text: str) -> bool:
             ["wl-copy"],
         ):
             if shutil.which(cmd[0]):
-                proc = subprocess.Popen(
-                    cmd, stdin=subprocess.PIPE, text=True
-                )
+                proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, text=True)
                 proc.communicate(text)
                 if proc.returncode == 0:
                     return True
@@ -381,7 +378,9 @@ def _try_psutil() -> Optional[Dict[str, Any]]:
             "virtual_memory": psutil.virtual_memory(),
             "cpu_percent": psutil.cpu_percent(interval=0.0),
             "disk_usage": psutil.disk_usage(str(Path.home())),
-            "battery": psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None,
+            "battery": psutil.sensors_battery()
+            if hasattr(psutil, "sensors_battery")
+            else None,
         }
     except Exception:  # noqa: BLE001 - 没装 psutil 直接走 fallback
         return None
@@ -391,11 +390,15 @@ def system_information() -> str:
     """返回当前机器的关键系统信息：OS / CPU / 内存 / 磁盘 / 电池。"""
     parts: List[str] = []
 
-    parts.append(f"系统：{platform.system()} {platform.release()} ({platform.version()})")
+    parts.append(
+        f"系统：{platform.system()} {platform.release()} ({platform.version()})"
+    )
     parts.append(f"架构：{platform.machine()}")
     parts.append(f"Python：{platform.python_version()}")
     parts.append(f"主机名：{platform.node()}")
-    parts.append(f"当前用户：{os.environ.get('USERNAME') or os.environ.get('USER') or '?'}")
+    parts.append(
+        f"当前用户：{os.environ.get('USERNAME') or os.environ.get('USER') or '?'}"
+    )
 
     # CPU 物理 / 逻辑核数（无需 psutil）
     cpu_count_logical = os.cpu_count() or 0
@@ -405,9 +408,9 @@ def system_information() -> str:
     try:
         usage = shutil.disk_usage(str(Path.home()))
         parts.append(
-            f"主目录所在磁盘：{usage.total // (1024 ** 3)} GB 总计，"
-            f"已用 {usage.used // (1024 ** 3)} GB（{usage.percent:.0f}%），"
-            f"剩余 {usage.free // (1024 ** 3)} GB"
+            f"主目录所在磁盘：{usage.total // (1024**3)} GB 总计，"
+            f"已用 {usage.used // (1024**3)} GB（{usage.percent:.0f}%），"
+            f"剩余 {usage.free // (1024**3)} GB"
         )
     except OSError as e:
         parts.append(f"磁盘信息读取失败：{e}")
@@ -416,9 +419,7 @@ def system_information() -> str:
     psutil_info = _try_psutil()
     if psutil_info:
         vm = psutil_info["virtual_memory"]
-        parts.append(
-            f"内存：{vm.total // (1024 ** 3)} GB 总计，已用 {vm.percent:.0f}%"
-        )
+        parts.append(f"内存：{vm.total // (1024**3)} GB 总计，已用 {vm.percent:.0f}%")
         parts.append(f"CPU 瞬时占用：{psutil_info['cpu_percent']:.0f}%")
         battery = psutil_info["battery"]
         if battery is not None:

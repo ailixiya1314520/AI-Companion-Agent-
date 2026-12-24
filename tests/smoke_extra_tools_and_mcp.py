@@ -27,11 +27,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.lingxi_pet.agent.tools.mcp_bridge import MCPToolBridge
 from src.lingxi_pet.agent.tools.network import (
-    NETWORK_TOOLS,
     _decode_ddg_url,
     _strip_html,
 )
-from src.lingxi_pet.agent.tools.registry import Tool, ToolRegistry, build_default_registry
+from src.lingxi_pet.agent.tools.registry import (
+    Tool,
+    ToolRegistry,
+    build_default_registry,
+)
 from src.lingxi_pet.config_manager.agent import BasicMemoryAgentConfig
 
 FAILURES: list[str] = []
@@ -132,7 +135,7 @@ class FakeMCPClient:
             return {
                 "metadata": {},
                 "content_items": [
-                    {"type": "text", "text": f"上海 25°C 晴"},
+                    {"type": "text", "text": "上海 25°C 晴"},
                 ],
             }
         if server_name == "broken" and tool_name == "always_fail":

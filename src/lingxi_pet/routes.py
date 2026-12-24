@@ -3,10 +3,10 @@
 import json
 import os
 from datetime import datetime
-from urllib.parse import quote
 
 # 核心改动 2: 保持这个类型检查导入，它不会导致循环
 from typing import TYPE_CHECKING, Any, Dict, Optional
+from urllib.parse import quote
 from uuid import uuid4
 
 import numpy as np
@@ -20,7 +20,9 @@ if TYPE_CHECKING:
 
 from .affinity import get_affinity_manager
 from .bond_behavior import get_behavior, pick_tap_reaction
+from .conversation_stats import build_stats
 from .dashboard_page import DASHBOARD_PAGE
+from .dashboard_ws import dashboard_ws_endpoint
 from .desktop_awareness import get_desktop_snapshot
 from .language_settings import (
     describe_engines,
@@ -29,8 +31,6 @@ from .language_settings import (
     update_settings,
 )
 from .memory_core import get_long_term_manager
-from .conversation_stats import build_stats
-from .dashboard_ws import dashboard_ws_endpoint
 from .personality_loop import get_personality_loop
 from .pet_mood import get_pet_mood_machine
 from .reminder_scheduler import get_reminder_scheduler, parse_natural_reminder
@@ -3039,7 +3039,7 @@ def create_routes(
         lines += [
             "---",
             "",
-            f"*本档案由灵汐桌宠自动整理 · 数据仅存于本机*",
+            "*本档案由灵汐桌宠自动整理 · 数据仅存于本机*",
         ]
 
         body = "\n".join(lines)
@@ -3089,9 +3089,7 @@ def create_routes(
         """生成（重新生成）本周回忆周报 —— 会调用一次 LLM，可能要等几秒。"""
         character_config = default_context_cache.character_config
         uid = _pick_persona_id(persona_id, conf_uid) or character_config.persona_id
-        return await generate_weekly_report(
-            uid, character_config, force=True
-        )
+        return await generate_weekly_report(uid, character_config, force=True)
 
     @router.websocket("/ws/dashboard")
     async def websocket_dashboard_endpoint(websocket: WebSocket):

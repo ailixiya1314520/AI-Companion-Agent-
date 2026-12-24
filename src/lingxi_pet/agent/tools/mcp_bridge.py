@@ -23,12 +23,15 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from loguru import logger
 
 from ...mcp_hub.server_registry import DEFAULT_CONFIG_PATH, ServerRegistry
 from .registry import Tool, ToolRegistry
+
+if TYPE_CHECKING:
+    from ...mcp_hub.mcp_client import MCPClient
 
 # MCPClient 需要 `mcp` 包；延迟到首次调用再 import，
 # 这样没装 mcp 的环境也能加载 network.py / registry.py 等其它模块。
@@ -72,7 +75,9 @@ class MCPToolBridge:
         self._server_registry: Optional[ServerRegistry] = None
         self._client: Optional[MCPClient] = None
         self._init_lock: Optional[asyncio.Lock] = None
-        self._tool_cache: Dict[str, Tuple[str, Tool]] = {}  # tool_name -> (server_name, Tool)
+        self._tool_cache: Dict[
+            str, Tuple[str, Tool]
+        ] = {}  # tool_name -> (server_name, Tool)
 
     # ------------------------------------------------------------------
     # 懒初始化
@@ -120,10 +125,8 @@ class MCPToolBridge:
         async with self._init_lock:
             if self._client is not None:
                 return self._client
-            MCPClient = _import_mcp_client()
-            self._client = MCPClient(
-                registry, client_uid=self.client_uid
-            )
+            client_cls = _import_mcp_client()
+            self._client = client_cls(registry, client_uid=self.client_uid)
         return self._client
 
     async def _list_enabled_servers(self) -> List[str]:
@@ -158,9 +161,7 @@ class MCPToolBridge:
             try:
                 tools = await client.list_tools(server_name)
             except Exception as e:  # noqa: BLE001
-                logger.warning(
-                    f"MCPToolBridge: 列出 {server_name} 工具失败：{e}"
-                )
+                logger.warning(f"MCPToolBridge: 列出 {server_name} 工具失败：{e}")
                 continue
             for raw in tools:
                 # 重名工具：以后注册到的为准（一般是后面的 server 覆盖前面）
@@ -170,8 +171,8 @@ class MCPToolBridge:
                     "properties": {},
                     "required": [],
                 }
-                description = (
-                    f"[MCP:{server_name}] " + (raw.description or "（无描述）")
+                description = f"[MCP:{server_name}] " + (
+                    raw.description or "（无描述）"
                 )
                 cache[name] = (
                     server_name,
@@ -226,7 +227,9 @@ class MCPToolBridge:
                     has_error = True
                     texts.append(item.get("text", ""))
                 elif item.get("type") == "image":
-                    texts.append(f"（返回了一张图片，已忽略：{item.get('mimeType', '?')}）")
+                    texts.append(
+                        f"（返回了一张图片，已忽略：{item.get('mimeType', '?')}）"
+                    )
             text = "\n".join(t for t in texts if t).strip()
             if not text:
                 text = f"（MCP 工具 {tool_name} 调用成功，但未返回文本内容）"

@@ -44,11 +44,11 @@ PRESETS: dict[str, dict] = {
         "duration": 3.0,
         "fps": 30,
         "curves": [
-            ("ParamBodyAngleZ", -4.3, 6.0, 1.5, 0.0),   # 身体左右摆（挥手的主视觉）
-            ("ParamAngleZ", -11.6, 8.0, 1.5, 0.6),      # 头部跟着歪
-            ("ParamBodyAngleX", -6.0, 4.0, 3.0, 0.0),   # 身体前后转
-            ("ParamHairSide", 0.0, 0.6, 1.5, 1.2),      # 侧发随动
-            ("ParamBreath", 0.5, 0.5, 3.0, 0.0),        # 呼吸
+            ("ParamBodyAngleZ", -4.3, 6.0, 1.5, 0.0),  # 身体左右摆（挥手的主视觉）
+            ("ParamAngleZ", -11.6, 8.0, 1.5, 0.6),  # 头部跟着歪
+            ("ParamBodyAngleX", -6.0, 4.0, 3.0, 0.0),  # 身体前后转
+            ("ParamHairSide", 0.0, 0.6, 1.5, 1.2),  # 侧发随动
+            ("ParamBreath", 0.5, 0.5, 3.0, 0.0),  # 呼吸
         ],
     },
     "body_bounce": {
@@ -56,7 +56,7 @@ PRESETS: dict[str, dict] = {
         "fps": 30,
         "curves": [
             ("ParamBodyAngleY", -8.0, 12.0, 1.0, 0.0, -10.0, 4.0),  # 前倾回弹（蹦跳感）
-            ("ParamAngleY", -9.0, 5.0, 1.0, 0.3),       # 点头
+            ("ParamAngleY", -9.0, 5.0, 1.0, 0.3),  # 点头
             ("ParamBodyAngleX", -6.0, 3.0, 2.0, 0.0),
             ("ParamBreath", 0.5, 0.5, 1.0, 0.0),
         ],
@@ -68,9 +68,7 @@ def clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
 
-def build_motion(
-    curves: list[tuple], duration: float, fps: float
-) -> dict:
+def build_motion(curves: list[tuple], duration: float, fps: float) -> dict:
     """把正弦曲线离散成逐帧线性关键帧，输出 motion3.json 结构。"""
     step = 1.0 / fps
     n_frames = int(round(duration * fps))  # 闭合循环：末帧=首帧值不写入
@@ -97,9 +95,7 @@ def build_motion(
             else:
                 segments.extend([0, t, v])  # 0 = 线性插值
         n_pts = n_frames
-        out_curves.append(
-            {"Target": "Parameter", "Id": param_id, "Segments": segments}
-        )
+        out_curves.append({"Target": "Parameter", "Id": param_id, "Segments": segments})
         total_segments += n_frames - 1
         total_points += n_pts
 
@@ -138,10 +134,14 @@ def main() -> int:
     if args.preset == "custom":
         if not args.curve:
             parser.error("custom 预设至少需要一条 --curve")
-        curves = [tuple(float(x) if i else x for i, x in enumerate(c.split(":"))) for c in args.curve]
+        curves = [
+            tuple(float(x) if i else x for i, x in enumerate(c.split(":")))
+            for c in args.curve
+        ]
         # 首字段保持字符串
         curves = [
-            (c[0], *(float(x) for x in c[1:])) for c in curves  # type: ignore
+            (c[0], *(float(x) for x in c[1:]))
+            for c in curves  # type: ignore
         ]
         duration = args.duration or 3.0
         fps = args.fps or 30
@@ -161,13 +161,15 @@ def main() -> int:
     motion = build_motion(curves, duration, fps)  # type: ignore[arg-type]
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(
-        json.dumps(motion, ensure_ascii=False, indent=1), encoding="utf-8"
+    out.write_text(json.dumps(motion, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(
+        f"OK: {out}  ({motion['Meta']['CurveCount']} curves, "
+        f"{motion['Meta']['Duration']}s @ {motion['Meta']['Fps']}fps)"
     )
-    print(f"OK: {out}  ({motion['Meta']['CurveCount']} curves, "
-          f"{motion['Meta']['Duration']}s @ {motion['Meta']['Fps']}fps)")
-    print("别忘了接线: model3.json 的 FileReferences.Motions 加组 + "
-          "model_dict.json 的 motionMap/tapMotions")
+    print(
+        "别忘了接线: model3.json 的 FileReferences.Motions 加组 + "
+        "model_dict.json 的 motionMap/tapMotions"
+    )
     return 0
 
 

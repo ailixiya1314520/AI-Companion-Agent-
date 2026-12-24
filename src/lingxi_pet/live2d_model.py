@@ -120,9 +120,7 @@ class Live2dModel:
         self.pose_map: dict = {
             str(k).strip().lower(): int(v) for k, v in pose_map_raw.items()
         }
-        self.pose_str: str = " ".join(
-            [f"[pose:{key}]" for key in self.pose_map.keys()]
-        )
+        self.pose_str: str = " ".join([f"[pose:{key}]" for key in self.pose_map.keys()])
 
     def _load_file_content(self, file_path: str) -> str:
         """Load the content of a file with robust encoding handling."""
@@ -305,9 +303,9 @@ class Live2dModel:
                 if isinstance(data, dict):
                     if local_path.endswith(".model3.json"):
                         # Cubism 3: {"FileReferences": {"Motions": {group: [...]}}}
-                        motions_v3 = (
-                            (data.get("FileReferences") or {}).get("Motions") or {}
-                        )
+                        motions_v3 = (data.get("FileReferences") or {}).get(
+                            "Motions"
+                        ) or {}
                         if isinstance(motions_v3, dict):
                             groups.update(str(k) for k in motions_v3.keys())
                     elif local_path.endswith(".model.json"):
@@ -318,7 +316,9 @@ class Live2dModel:
             except FileNotFoundError:
                 logger.debug(f"motion groups: 模型文件不存在，走兜底探测: {local_path}")
             except (json.JSONDecodeError, UnicodeError, OSError) as e:
-                logger.debug(f"motion groups: 解析模型文件失败({e})，走兜底探测: {local_path}")
+                logger.debug(
+                    f"motion groups: 解析模型文件失败({e})，走兜底探测: {local_path}"
+                )
 
         # ---- 2) model_dict.json 间接探测（兜底 / 补充）----
         # Cubism 2 model_dict 内联: {"motions": {"group1": [...], ...}}

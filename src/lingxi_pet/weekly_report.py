@@ -269,8 +269,12 @@ async def generate_weekly_report(
 
     llm = _build_llm(character_config)
     if llm is None:
-        return {"ok": False, "reason": "llm_unavailable",
-                "error": "无法创建 LLM（检查 llm_provider 配置）", **snapshot}
+        return {
+            "ok": False,
+            "reason": "llm_unavailable",
+            "error": "无法创建 LLM（检查 llm_provider 配置）",
+            **snapshot,
+        }
 
     async def _call_llm() -> str:
         chunks: List[str] = []
@@ -288,8 +292,12 @@ async def generate_weekly_report(
         return {"ok": False, "reason": "llm_failed", "error": str(e), **snapshot}
 
     if not raw:
-        return {"ok": False, "reason": "empty_response", "error": "模型没有返回内容",
-                **snapshot}
+        return {
+            "ok": False,
+            "reason": "empty_response",
+            "error": "模型没有返回内容",
+            **snapshot,
+        }
 
     parsed = _parse_report_json(raw)
     if parsed is not None and parsed.get("summary"):
